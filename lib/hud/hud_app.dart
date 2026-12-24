@@ -13,6 +13,7 @@ import 'audio/receipt_audio.dart';
 import 'overlay/hud_overlay_renderer.dart';
 import 'state/hud_balance_state.dart';
 import 'state/hud_data.dart';
+import 'state/stopping_tracker.dart';
 import 'state/vitals_tracker.dart';
 import 'widgets/hud_panel.dart';
 import 'widgets/hud_settings_card.dart';
@@ -145,6 +146,8 @@ class _HudScreenState extends State<HudScreen> {
   final _hunger = VitalsTracker();
   final _thirst = VitalsTracker();
   final _sampleClock = Stopwatch()..start();
+  final _stoppingTracker = StoppingTracker();
+  Timer? _stoppingExpiry;
   Timer? _vitalsTimer;
   late final HudBalanceState _balanceState;
   int? _lastCrimeRating;
@@ -354,11 +357,14 @@ class _HudScreenState extends State<HudScreen> {
     final actorContextChanged =
         actorContext != _lastActorContext ||
         _telemetry.frame?.actorChangedSeat == true;
+    final hadStoppingEstimate = _stoppingTracker.estimate != null;
+    _sampleStopping(reset: actorContextChanged);
     if (actorContextChanged || actorContext == null) {
       _showPersonalOverride = null;
     }
     if (_overlay &&
         (actorContextChanged ||
+            (hadStoppingEstimate && _stoppingTracker.estimate == null) ||
             (hadBalanceChange && _balanceState.change == null))) {
       _overlayRenderer.invalidate();
       _overlayRenderer.clear();
@@ -366,6 +372,32 @@ class _HudScreenState extends State<HudScreen> {
     _lastActorContext = actorContext;
     setState(() {});
     if (_overlay && _hasOverlayContent(data)) _overlayRenderer.requestCapture();
+  }
+
+  void _sampleStopping({required bool reset}) {
+    final frame = _telemetry.frame;
+    _stoppingExpiry?.cancel();
+    if (reset) _stoppingTracker.reset();
+    if (_telemetry.status != TelemetryStatus.connected ||
+        frame == null ||
+        !frame.actorStatePresent ||
+        frame.actorDied ||
+        frame.atMainMenu ||
+        frame.role != 1 ||
+        frame.locomotion == ActorLocomotion.onFoot ||
+        frame.locomotion == ActorLocomotion.eva ||
+        frame.quantumTraveling) {
+      _stoppingTracker.reset();
+      return;
+    }
+    _stoppingTracker.sample(_sampleClock.elapsed, frame.speedMetersPerSecond);
+    if (_stoppingTracker.estimate != null) {
+      _stoppingExpiry = Timer(StoppingTracker.maxSampleGap, () {
+        if (!mounted) return;
+        setState(_stoppingTracker.reset);
+        _refreshOverlay();
+      });
+    }
   }
 
   ({int role, ActorLocomotion locomotion, String? seat})? get _actorContext {
@@ -526,6 +558,7 @@ class _HudScreenState extends State<HudScreen> {
           overlay: true,
           combat: _combat,
           showForAnyRole: true,
+          stoppingEstimate: _stoppingTracker.estimate,
         ),
       if (_showPersonal(data))
         PersonalPanel(
@@ -534,7 +567,6 @@ class _HudScreenState extends State<HudScreen> {
           environment: data.personalEnvironment,
           pressureKpa: _pressureKpa,
           overlay: true,
-          showWithoutCountdowns: _showPersonalOverride == true,
         ),
     ],
   );
@@ -547,12 +579,11 @@ class _HudScreenState extends State<HudScreen> {
         final showPanels =
             _showFlight(data) ||
             (_showPersonal(data) &&
-                (_showPersonalOverride == true ||
-                    PersonalPanel.hasOverlayContent(
-                      _hunger.reading,
-                      _thirst.reading,
-                      environment: data.personalEnvironment,
-                    )));
+                PersonalPanel.hasOverlayContent(
+                  _hunger.reading,
+                  _thirst.reading,
+                  environment: data.personalEnvironment,
+                ));
         return showPanels ? _overlayPanels(data) : null;
       },
       balance: () =>
@@ -944,6 +975,7 @@ class _HudScreenState extends State<HudScreen> {
 
   @override
   void dispose() {
+    _stoppingExpiry?.cancel();
     ++_connectionGeneration;
     _vitalsTimer?.cancel();
     _balanceState.dispose();
@@ -1082,6 +1114,7 @@ class _HudScreenState extends State<HudScreen> {
                     feet: _feet,
                     combat: _combat,
                     showForAnyRole: true,
+                    stoppingEstimate: _stoppingTracker.estimate,
                   )
                 else if (data != null && _showPersonal(data))
                   PersonalPanel(

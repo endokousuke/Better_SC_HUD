@@ -58,7 +58,6 @@ class PersonalPanel extends StatelessWidget {
     this.environment,
     this.pressureKpa = false,
     this.overlay = false,
-    this.showWithoutCountdowns = false,
   });
 
   final VitalsReading hunger;
@@ -66,7 +65,6 @@ class PersonalPanel extends StatelessWidget {
   final PersonalEnvironment? environment;
   final bool pressureKpa;
   final bool overlay;
-  final bool showWithoutCountdowns;
 
   static bool hasOverlayContent(
     VitalsReading hunger,
@@ -80,7 +78,7 @@ class PersonalPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final children = [
-      if (!overlay || showWithoutCountdowns || _showOverlayVital(hunger))
+      if (!overlay || _showOverlayVital(hunger))
         _VitalSection(
           id: 'hunger',
           label: 'NUTRITION',
@@ -89,7 +87,7 @@ class PersonalPanel extends StatelessWidget {
           reading: hunger,
           overlay: overlay,
         ),
-      if (!overlay || showWithoutCountdowns || _showOverlayVital(thirst))
+      if (!overlay || _showOverlayVital(thirst))
         _VitalSection(
           id: 'thirst',
           label: 'HYDRATION',

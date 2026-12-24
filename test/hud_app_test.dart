@@ -491,6 +491,7 @@ void main() {
           quantumTraveling: true,
           destination: 'Stanton',
           hunger: const Gauge(current: 8, max: 100),
+          thirst: const Gauge(current: 100, max: 100),
         ),
       );
       await tester.pumpWidget(HudApp(telemetry: service, window: window));
@@ -504,6 +505,7 @@ void main() {
       await tester.tap(find.text('进入 Overlay'));
       await tester.pump();
       expect(find.text('NUTRITION'), findsOneWidget);
+      expect(find.text('HYDRATION'), findsNothing);
       window.panelToggle!();
       await tester.pump();
       expect(find.text('量子目的地'), findsOneWidget);
@@ -525,6 +527,8 @@ void main() {
         role: 1,
         locomotion: ActorLocomotion.seated,
         seatName: 'Pilot',
+        hunger: Gauge(current: 100, max: 100),
+        thirst: Gauge(current: 100, max: 100),
       );
       void send(TelemetryFrame frame) =>
           service.update(TelemetryStatus.connected, data: frame);
@@ -539,7 +543,8 @@ void main() {
         window.panelToggle!();
         send(pilot);
         await tester.pump();
-        expect(find.text('NUTRITION'), findsOneWidget);
+        expect(find.text('NUTRITION'), overlay ? findsNothing : findsOneWidget);
+        expect(find.text('HYDRATION'), overlay ? findsNothing : findsOneWidget);
         expect(find.text('飞行仪表'), findsNothing);
 
         send(const TelemetryFrame(role: 0, locomotion: ActorLocomotion.onFoot));

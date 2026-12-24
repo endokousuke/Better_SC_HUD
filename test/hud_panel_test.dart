@@ -6,6 +6,50 @@ import 'package:sc_better_hud/hud/widgets/hud_theme.dart';
 import 'package:sc_better_hud/telemetry/telemetry_frame.dart';
 
 void main() {
+  testWidgets('stopping estimate sits below the last Overlay divider', (
+    tester,
+  ) async {
+    const normal = HudData(role: 1);
+    const quantum = HudData(role: 1, quantumTraveling: true);
+    Future<void> show(
+      HudData data, {
+      bool overlay = true,
+      bool estimate = true,
+      bool combat = false,
+    }) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HudPanel(
+            data: data,
+            overlay: overlay,
+            combat: combat,
+            stoppingEstimate: estimate ? (seconds: 19.0, meters: 9025.0) : null,
+          ),
+        ),
+      ),
+    );
+
+    await show(normal);
+    final time = find.text('预计停止时间');
+    expect(find.text('19.0 s'), findsOneWidget);
+    expect(find.text('9025 m'), findsOneWidget);
+    expect(
+      tester.getTopLeft(time).dy,
+      greaterThan(tester.getBottomLeft(find.byType(Divider).last).dy),
+    );
+    await show(normal, overlay: false);
+    expect(time, findsOneWidget);
+    for (final overlay in [false, true]) {
+      await show(normal, overlay: overlay, combat: true);
+      expect(time, findsNothing);
+      expect(find.text('预计制动距离'), findsNothing);
+    }
+    await show(quantum);
+    expect(time, findsNothing);
+    await show(normal, estimate: false);
+    expect(time, findsNothing);
+  });
+
   Widget app(HudData? data, {bool feet = false}) => MaterialApp(
     home: Scaffold(
       body: SingleChildScrollView(
@@ -271,40 +315,39 @@ void main() {
     }
   });
 
-  testWidgets(
-    'quantum information appears only during travel in both modes',
-    (tester) async {
-      for (final overlay in [false, true]) {
-        Future<void> show({required bool traveling}) => tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: HudPanel(
-                overlay: overlay,
-                data: HudData(
-                  role: 1,
-                  quantumTraveling: traveling,
-                  destination: 'Hurston',
-                  quantumEtaSeconds: 90,
-                ),
+  testWidgets('quantum information appears only during travel in both modes', (
+    tester,
+  ) async {
+    for (final overlay in [false, true]) {
+      Future<void> show({required bool traveling}) => tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HudPanel(
+              overlay: overlay,
+              data: HudData(
+                role: 1,
+                quantumTraveling: traveling,
+                destination: 'Hurston',
+                quantumEtaSeconds: 90,
               ),
             ),
           ),
-        );
-        await show(traveling: false);
-        expect(find.text('飞行速度'), findsOneWidget);
-        expect(find.text('量子目的地'), findsNothing);
-        expect(find.text('预计抵达'), findsNothing);
-        await show(traveling: true);
-        expect(find.text('Hurston'), findsOneWidget);
-        expect(find.text('飞行速度'), findsNothing);
-        expect(find.text('1:30'), findsOneWidget);
-        await show(traveling: false);
-        expect(find.text('飞行速度'), findsOneWidget);
-        expect(find.text('Hurston'), findsNothing);
-        expect(find.text('预计抵达'), findsNothing);
-      }
-    },
-  );
+        ),
+      );
+      await show(traveling: false);
+      expect(find.text('飞行速度'), findsOneWidget);
+      expect(find.text('量子目的地'), findsNothing);
+      expect(find.text('预计抵达'), findsNothing);
+      await show(traveling: true);
+      expect(find.text('Hurston'), findsOneWidget);
+      expect(find.text('飞行速度'), findsNothing);
+      expect(find.text('1:30'), findsOneWidget);
+      await show(traveling: false);
+      expect(find.text('飞行速度'), findsOneWidget);
+      expect(find.text('Hurston'), findsNothing);
+      expect(find.text('预计抵达'), findsNothing);
+    }
+  });
 
   testWidgets('switching flight and quantum never retains old fields', (
     tester,

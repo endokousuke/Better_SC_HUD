@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../state/hud_data.dart';
+import '../state/stopping_tracker.dart';
 
 import 'hud_theme.dart';
 
@@ -20,12 +21,14 @@ class HudPanel extends StatelessWidget {
     this.overlay = false,
     this.combat = false,
     this.showForAnyRole = false,
+    this.stoppingEstimate,
   });
   final HudData? data;
   final bool feet;
   final bool overlay;
   final bool combat;
   final bool showForAnyRole;
+  final StoppingEstimate? stoppingEstimate;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +41,23 @@ class HudPanel extends StatelessWidget {
         : null;
     final hasAltitude = frame.hasValidAltitude;
     final location = _location(frame);
+    final stopping = combat || frame.quantumTraveling ? null : stoppingEstimate;
+    final stoppingMetrics = stopping == null
+        ? const <({String label, String value, String unit, IconData icon})>[]
+        : [
+            (
+              label: '预计停止时间',
+              value: stopping.seconds.toStringAsFixed(1),
+              unit: 's',
+              icon: Icons.timer_outlined,
+            ),
+            (
+              label: '预计制动距离',
+              value: stopping.meters.toStringAsFixed(0),
+              unit: 'm',
+              icon: Icons.straighten,
+            ),
+          ];
     final metrics =
         <
           ({
@@ -215,6 +235,22 @@ class HudPanel extends StatelessWidget {
             ),
           const SizedBox(height: 5),
           const Divider(color: hudGreen, thickness: 1, height: 1),
+          if (stoppingMetrics.isNotEmpty) ...[
+            const SizedBox(height: 5),
+            for (final metric in stoppingMetrics)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    Expanded(child: Text(metric.label, style: _overlayLabel)),
+                    Text(
+                      '${metric.value} ${metric.unit}',
+                      style: _overlayValue,
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ],
       );
     }
@@ -270,6 +306,16 @@ class HudPanel extends StatelessWidget {
                         unit: metric.unit,
                         icon: metric.icon,
                         warning: metric.warning,
+                      ),
+                    ),
+                  for (final metric in stoppingMetrics)
+                    SizedBox(
+                      width: width,
+                      child: _Metric(
+                        label: metric.label,
+                        value: metric.value,
+                        unit: metric.unit,
+                        icon: metric.icon,
                       ),
                     ),
                 ],

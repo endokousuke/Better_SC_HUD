@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sc_better_hud/hud/receipt_audio.dart';
+import 'package:sc_better_hud/hud/audio/receipt_audio.dart';
 
 Future<void> settle() => Future<void>.delayed(Duration.zero);
 

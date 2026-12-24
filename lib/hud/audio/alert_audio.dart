@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
 
-import 'hud_data.dart';
+import '../state/hud_data.dart';
 
 /// Owns its players. Each play future completes when the entire sound has
 /// finished, was stopped during disposal, or failed (with an error).

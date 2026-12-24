@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sc_better_hud/hud/hud_data.dart';
-import 'package:sc_better_hud/hud/hud_panel.dart';
+import 'package:sc_better_hud/hud/state/hud_data.dart';
+import 'package:sc_better_hud/hud/widgets/hud_panel.dart';
+import 'package:sc_better_hud/hud/widgets/hud_theme.dart';
 import 'package:sc_better_hud/telemetry/telemetry_frame.dart';
 
 void main() {

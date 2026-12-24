@@ -8,17 +8,18 @@ import '../platform/portable_preferences.dart';
 import '../platform/window_controller.dart';
 import '../telemetry/passphrase_store.dart';
 import '../telemetry/telemetry_service.dart';
-import 'alert_audio.dart';
-import 'hud_balance_state.dart';
-import 'hud_data.dart';
-import 'hud_overlay_renderer.dart';
-import 'hud_panel.dart';
-import 'hud_settings_card.dart';
-import 'hud_window_components.dart';
-import 'personal_panel.dart';
-import 'receipt_audio.dart';
-import 'vitals_tracker.dart';
-import 'wanted_stars.dart';
+import 'audio/alert_audio.dart';
+import 'audio/receipt_audio.dart';
+import 'overlay/hud_overlay_renderer.dart';
+import 'state/hud_balance_state.dart';
+import 'state/hud_data.dart';
+import 'state/vitals_tracker.dart';
+import 'widgets/hud_panel.dart';
+import 'widgets/hud_settings_card.dart';
+import 'widgets/hud_theme.dart';
+import 'widgets/hud_window_components.dart';
+import 'widgets/personal_panel.dart';
+import 'widgets/wanted_stars.dart';
 
 class HudApp extends StatelessWidget {
   const HudApp({

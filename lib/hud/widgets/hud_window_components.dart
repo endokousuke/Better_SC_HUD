@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../telemetry/telemetry_service.dart';
-import 'hud_panel.dart';
+import '../../telemetry/telemetry_service.dart';
+import 'hud_theme.dart';
 
 class HudWindowHeader extends StatelessWidget {
   const HudWindowHeader({

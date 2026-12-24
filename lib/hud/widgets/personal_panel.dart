@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-import 'hud_panel.dart'
+import 'hud_theme.dart'
     show hudCardDecoration, hudCyan, hudGreen, hudMuted, hudRed;
-import 'vitals_tracker.dart';
+import '../state/vitals_tracker.dart';
 
 const _positiveColor = Color(0xFF64B5F6);
 const _missing = '—';

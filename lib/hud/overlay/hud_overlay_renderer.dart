@@ -6,8 +6,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import '../platform/window_controller.dart';
-import 'wanted_stars.dart';
+import '../../platform/window_controller.dart';
+import '../widgets/wanted_stars.dart';
 
 typedef OverlayContent = ({Widget? Function() panels, int crimeRating});
 

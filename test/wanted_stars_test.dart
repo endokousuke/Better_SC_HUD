@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sc_better_hud/hud/wanted_stars.dart';
+import 'package:sc_better_hud/hud/widgets/wanted_stars.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

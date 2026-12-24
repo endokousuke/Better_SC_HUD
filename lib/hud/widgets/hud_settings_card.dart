@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'hud_panel.dart';
+import 'hud_theme.dart';
 import 'hud_window_components.dart';
 
 class HudSettingsCard extends StatelessWidget {

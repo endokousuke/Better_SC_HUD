@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import 'hud_panel.dart';
+import 'hud_theme.dart';
 
 /// Position is relative to the upper-right of the game monitor, in logical px.
 const wantedStarsRightInset = 40.0;

@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sc_better_hud/hud/vitals_tracker.dart';
+import 'package:sc_better_hud/hud/state/vitals_tracker.dart';
 
 Duration at(int seconds) => Duration(seconds: seconds);
 

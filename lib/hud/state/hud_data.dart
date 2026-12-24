@@ -1,7 +1,7 @@
 import 'dart:collection';
 import 'dart:math' as math;
 
-import '../telemetry/telemetry_frame.dart';
+import '../../telemetry/telemetry_frame.dart';
 
 /// The baseline survives temporary telemetry gaps within a game session.
 class EarningsSession {

@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:grpc/grpc.dart';
-import 'package:sc_better_hud/hud/hud_data.dart';
+import 'package:sc_better_hud/hud/state/hud_data.dart';
 import 'package:sc_better_hud/telemetry/protocol.dart';
 import 'package:sc_better_hud/telemetry/telemetry_service.dart';
 import 'package:sc_better_hud/telemetry/telemetry_source.dart';

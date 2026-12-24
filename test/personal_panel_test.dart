@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sc_better_hud/hud/hud_panel.dart' show hudGreen, hudRed;
-import 'package:sc_better_hud/hud/personal_panel.dart';
-import 'package:sc_better_hud/hud/vitals_tracker.dart';
+import 'package:sc_better_hud/hud/widgets/hud_theme.dart' show hudGreen, hudRed;
+import 'package:sc_better_hud/hud/widgets/personal_panel.dart';
+import 'package:sc_better_hud/hud/state/vitals_tracker.dart';
 
 const tracking = VitalsReading(
   status: VitalsStatus.tracking,

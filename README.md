@@ -116,10 +116,11 @@ Flutter 将透明 HUD 离屏绘制后提交给原生窗口，位置设置用于�
 | 文件 | 用途 |
 | --- | --- |
 | [lib/main.dart](lib/main.dart) | Dart 应用入口，使用 window_manager 设置 Windows 普通窗口最小宽度并启动应用。 |
-| [lib/hud/hud_app.dart](lib/hud/hud_app.dart) | 应用主题和主界面；协调遥测服务、窗口控制、普通 / Overlay 模式、连接输入、位置编辑、透明 HUD 图像帧提交及设置持久化。 |
-| [lib/hud/hud_data.dart](lib/hud/hud_data.dart) | HUD 展示数据与业务计算：角色过滤、有效数值检查、位置模型、G 值告警、PATH ANGLE、落地 ETA 及格式化。 |
-| [lib/hud/hud_panel.dart](lib/hud/hud_panel.dart) | 绘制飞行仪表、量子航行和位置面板；负责无效高度时隐藏相关指标、单位换算、颜色和布局。 |
-| [lib/hud/alert_audio.dart](lib/hud/alert_audio.dart) | 声音告警条件、整段循环播放及资源释放。 |
+| [lib/hud/hud_app.dart](lib/hud/hud_app.dart) | 应用入口和主界面，协调遥测连接、窗口模式和设置。 |
+| [lib/hud/widgets/](lib/hud/widgets/) | 飞行、个人状态和余额面板，连接卡片、设置、HUD 位置编辑器、通缉警星及共用颜色和卡片样式。 |
+| [lib/hud/state/](lib/hud/state/) | HUD 展示数据、有效值检查、飞行指标计算、个人状态采样、UEC 收益和 F7 演示状态。 |
+| [lib/hud/audio/](lib/hud/audio/) | 告警、死亡和到账播报的触发与播放控制。 |
+| [lib/hud/overlay/](lib/hud/overlay/) | Overlay 离屏绘制、合并刷新及向 Windows 提交图像帧。 |
 
 ### 遥测层
 

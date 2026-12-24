@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sc_better_hud/hud/alert_audio.dart';
-import 'package:sc_better_hud/hud/hud_data.dart';
+import 'package:sc_better_hud/hud/audio/alert_audio.dart';
+import 'package:sc_better_hud/hud/state/hud_data.dart';
 import 'package:sc_better_hud/telemetry/telemetry_frame.dart';
 
 const danger = HudData(

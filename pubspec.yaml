@@ -1,7 +1,7 @@
 name: sc_better_hud
 description: "A new Flutter project."
 publish_to: 'none'
-version: 1.3.2+9
+version: 1.3.3+10
 
 environment:
   sdk: ^3.12.2

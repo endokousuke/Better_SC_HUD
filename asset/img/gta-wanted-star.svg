@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">GTA 风格通缉星星 · 淡蓝版</title>
+  <desc id="desc">一枚淡蓝色五角星图标，带有深色粗描边、内嵌高光和柔和投影。</desc>
+
+  <defs>
+    <!-- 星形轮廓：外接圆半径 404，内接圆半径 163.62，中心 (512, 551) -->
+    <path id="star" d="M512 147 L608.17 418.63 L896.23 426.16 L667.61 601.56 L749.47 877.84 L512 714.62 L274.53 877.84 L356.39 601.56 L127.77 426.16 L415.83 418.63 Z"/>
+
+    <linearGradient id="outlineFill" x1="0.12" y1="0.08" x2="0.86" y2="0.95">
+      <stop offset="0" stop-color="#2c4864"/>
+      <stop offset="0.42" stop-color="#122238"/>
+      <stop offset="1" stop-color="#050b13"/>
+    </linearGradient>
+
+    <linearGradient id="rimBlue" x1="0.16" y1="0.08" x2="0.82" y2="0.94">
+      <stop offset="0" stop-color="#eef9ff"/>
+      <stop offset="0.28" stop-color="#b9e4ff"/>
+      <stop offset="0.62" stop-color="#7fc3f4"/>
+      <stop offset="1" stop-color="#3a7fc6"/>
+    </linearGradient>
+
+    <linearGradient id="faceBlue" x1="0.18" y1="0.04" x2="0.78" y2="0.96">
+      <stop offset="0" stop-color="#fbfeff"/>
+      <stop offset="0.26" stop-color="#e8f7ff"/>
+      <stop offset="0.58" stop-color="#c7e9ff"/>
+      <stop offset="0.84" stop-color="#a1d8fa"/>
+      <stop offset="1" stop-color="#7fc5f0"/>
+    </linearGradient>
+
+    <linearGradient id="faceEdge" x1="0.16" y1="0.1" x2="0.84" y2="0.92">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.32" stop-color="#e8f7ff"/>
+      <stop offset="0.64" stop-color="#8ccaf2"/>
+      <stop offset="1" stop-color="#336ea6"/>
+    </linearGradient>
+
+    <linearGradient id="innerShade" x1="0.2" y1="0.08" x2="0.8" y2="0.95">
+      <stop offset="0.38" stop-color="#1a4c80" stop-opacity="0"/>
+      <stop offset="0.72" stop-color="#1a4c80" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#153f6e" stop-opacity="0.42"/>
+    </linearGradient>
+
+    <radialGradient id="topGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.78"/>
+      <stop offset="0.38" stop-color="#f2fbff" stop-opacity="0.38"/>
+      <stop offset="1" stop-color="#dff4ff" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="sheenBand" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.32" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="0.72" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <filter id="dropShadow" x="-30%" y="-30%" width="160%" height="170%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="15"/>
+    </filter>
+
+    <filter id="softBlur" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="7"/>
+    </filter>
+
+    <clipPath id="faceClip">
+      <use href="#star" transform="translate(512 551) scale(0.87) translate(-512 -551)"/>
+    </clipPath>
+  </defs>
+
+  <!-- 投影 -->
+  <use href="#star" transform="translate(5 17)" fill="#000000" stroke="#000000" stroke-width="46" stroke-linejoin="round" opacity="0.62" filter="url(#dropShadow)"/>
+
+  <!-- 深色描边 -->
+  <use href="#star" fill="url(#outlineFill)" stroke="url(#outlineFill)" stroke-width="46" stroke-linejoin="round"/>
+
+  <!-- 淡蓝外沿 -->
+  <use href="#star" fill="url(#rimBlue)" stroke="url(#rimBlue)" stroke-width="3" stroke-linejoin="round"/>
+
+  <!-- 内面：淡蓝色渐变 + 立体倒角边 -->
+  <use href="#star" transform="translate(512 551) scale(0.87) translate(-512 -551)" fill="url(#faceBlue)" stroke="url(#faceEdge)" stroke-width="12" stroke-linejoin="round"/>
+
+  <!-- 内面高光与阴影（裁剪在淡蓝面内） -->
+  <g clip-path="url(#faceClip)">
+    <rect x="0" y="0" width="1024" height="1024" fill="url(#innerShade)"/>
+    <ellipse cx="392" cy="348" rx="278" ry="210" fill="url(#topGlow)"/>
+    <rect x="-120" y="360" width="1300" height="128" fill="url(#sheenBand)" transform="rotate(-31 512 551)" opacity="0.85" filter="url(#softBlur)"/>
+  </g>
+</svg>

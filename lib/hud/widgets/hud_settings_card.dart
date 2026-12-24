@@ -182,7 +182,7 @@ class HudSettingsCard extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Text('到账演示'),
+                const Text('惊喜快捷键开关'),
                 const SizedBox(width: 14),
                 Switch(
                   key: const ValueKey('script-enabled'),

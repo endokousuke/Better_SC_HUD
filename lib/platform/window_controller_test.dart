@@ -44,6 +44,7 @@ void main() {
     var toggles = 0;
     var combatToggles = 0;
     var scriptTriggers = 0;
+    var panelToggles = 0;
     final statuses = <String>[];
     final errors = <PlatformException>[];
     final controller = HudWindowController(
@@ -54,6 +55,7 @@ void main() {
       onToggle: () => toggles++,
       onCombatToggle: () => combatToggles++,
       onScriptTrigger: () => scriptTriggers++,
+      onPanelToggle: () => panelToggles++,
     );
     await controller.setHotkey(0x7b);
     await controller.setHotkeys(0x74, 0x75);
@@ -69,11 +71,13 @@ void main() {
     await event('onToggle', '');
     await event('onCombatToggle', '');
     await event('onScriptTrigger', '');
+    await event('onPanelToggle', '');
     await event('onStatus', 'game_not_focused');
     await event('onError', 'position failed');
     expect(toggles, 1);
     expect(combatToggles, 1);
     expect(scriptTriggers, 1);
+    expect(panelToggles, 1);
     expect(statuses, ['game_not_focused']);
     expect(errors.single.message, 'position failed');
     expect(calls.map((c) => c.method), [

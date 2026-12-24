@@ -102,6 +102,9 @@ class _HudScreenState extends State<HudScreen> {
   final _yInput = TextEditingController(text: '50');
   bool _overlay = false;
   bool _feet = false;
+  bool _pressureKpa = false;
+  bool _pressureUnitEdited = false;
+  Future<void> _pressureUnitSave = Future.value();
   int _overlayScalePercent = 100;
   bool _overlayScaleEdited = false;
   Future<void> _overlayScaleSave = Future.value();
@@ -126,6 +129,11 @@ class _HudScreenState extends State<HudScreen> {
   int _hotkey = 0x74; // Windows VK_F5.
   int _combatHotkey = 0x75; // Windows VK_F6.
   int _scriptHotkey = 0x76; // Windows VK_F7.
+  int _panelHotkey = 0x77; // Windows VK_F8.
+  bool _scriptEnabled = true;
+  bool _scriptSettingEdited = false;
+  Future<void> _scriptSettingSave = Future.value();
+  bool? _showPersonalOverride;
   bool _combat = false;
   String? _windowError;
   String? _settingsError;
@@ -133,7 +141,7 @@ class _HudScreenState extends State<HudScreen> {
   Future<void>? _pendingWindow;
   Future<void> _windowOperations = Future.value();
   late final HudOverlayRenderer _overlayRenderer;
-  int? _lastRole;
+  ({int role, ActorLocomotion locomotion, String? seat})? _lastActorContext;
   final _hunger = VitalsTracker();
   final _thirst = VitalsTracker();
   final _sampleClock = Stopwatch()..start();
@@ -197,10 +205,7 @@ class _HudScreenState extends State<HudScreen> {
         if (_overlay) _overlayRenderer.invalidate();
       },
     );
-    final initialData = _currentData;
-    _lastRole = initialData?.actorStatePresent == true
-        ? initialData?.role
-        : null;
+    _lastActorContext = _actorContext;
     _telemetry.addListener(_onTelemetry);
     _updatePersonalTelemetry();
     unawaited(_loadPassphrase());
@@ -345,16 +350,35 @@ class _HudScreenState extends State<HudScreen> {
       _overlayRenderer.clear();
     }
     _lastCrimeRating = crime;
-    final role = data?.actorStatePresent == true ? data?.role : null;
+    final actorContext = _actorContext;
+    final actorContextChanged =
+        actorContext != _lastActorContext ||
+        _telemetry.frame?.actorChangedSeat == true;
+    if (actorContextChanged || actorContext == null) {
+      _showPersonalOverride = null;
+    }
     if (_overlay &&
-        (role != _lastRole ||
+        (actorContextChanged ||
             (hadBalanceChange && _balanceState.change == null))) {
       _overlayRenderer.invalidate();
       _overlayRenderer.clear();
     }
-    _lastRole = role;
+    _lastActorContext = actorContext;
     setState(() {});
     if (_overlay && _hasOverlayContent(data)) _overlayRenderer.requestCapture();
+  }
+
+  ({int role, ActorLocomotion locomotion, String? seat})? get _actorContext {
+    if (_telemetry.status != TelemetryStatus.connected) return null;
+    final frame = _telemetry.frame;
+    if (frame == null || !frame.actorStatePresent || frame.atMainMenu) {
+      return null;
+    }
+    return (
+      role: frame.role,
+      locomotion: frame.locomotion,
+      seat: frame.seatName,
+    );
   }
 
   int? get _crimeRating {
@@ -365,9 +389,23 @@ class _HudScreenState extends State<HudScreen> {
   bool _hasOverlayContent(HudData? data) =>
       data != null &&
       ((_crimeRating ?? 0) > 0 ||
-          data.allowed ||
-          data.personal ||
+          _showFlight(data) ||
+          _showPersonal(data) ||
           _balanceState.change != null);
+
+  bool _showPersonal(HudData data) =>
+      data.actorStatePresent && (_showPersonalOverride ?? data.personal);
+
+  bool _showFlight(HudData data) => _showPersonalOverride == null
+      ? data.allowed
+      : data.actorStatePresent && !_showPersonalOverride!;
+
+  void _togglePanel() {
+    final data = _currentData;
+    if (!mounted || data == null || _actorContext == null) return;
+    setState(() => _showPersonalOverride = !_showPersonal(data));
+    _refreshOverlay();
+  }
 
   void _refreshOverlay() {
     if (!_overlay) return;
@@ -392,11 +430,35 @@ class _HudScreenState extends State<HudScreen> {
   Future<void> _triggerScript() async {
     if (!_audioReady) await _audioSettingsLoaded;
     if (!mounted ||
+        !_scriptEnabled ||
         _telemetry.status != TelemetryStatus.connected ||
         _telemetry.frame?.actorStatePresent != true) {
       return;
     }
     _balanceState.triggerDemo();
+  }
+
+  void _setScriptEnabled(bool enabled) {
+    setState(() {
+      _scriptSettingEdited = true;
+      _scriptEnabled = enabled;
+      if (!enabled) _balanceState.cancelDemo();
+    });
+    if (!enabled) {
+      _receipts.clearPendingDemos();
+      _refreshOverlay();
+    }
+    _scriptSettingSave = _scriptSettingSave.then((_) async {
+      try {
+        await _preferences.setBool('script_enabled', enabled);
+      } catch (_) {
+        if (mounted) {
+          setState(
+            () => _settingsError = '无法保存设置，请检查程序目录权限及 hud_settings.json 格式。',
+          );
+        }
+      }
+    });
   }
 
   void _updatePersonalTelemetry() {
@@ -423,7 +485,8 @@ class _HudScreenState extends State<HudScreen> {
         if (!mounted) return;
         _sampleVitals();
         setState(() {});
-        if (_overlay && _currentData?.personal == true) {
+        final data = _currentData;
+        if (_overlay && data != null && _showPersonal(data)) {
           _overlayRenderer.requestCapture();
         }
       });
@@ -456,15 +519,23 @@ class _HudScreenState extends State<HudScreen> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (data.allowed)
-        HudPanel(data: data, feet: _feet, overlay: true, combat: _combat),
-      if (data.personal)
+      if (_showFlight(data))
+        HudPanel(
+          data: data,
+          feet: _feet,
+          overlay: true,
+          combat: _combat,
+          showForAnyRole: true,
+        ),
+      if (_showPersonal(data))
         PersonalPanel(
           hunger: _hunger.reading,
           thirst: _thirst.reading,
+          environment: data.personalEnvironment,
+          pressureKpa: _pressureKpa,
           overlay: true,
+          showWithoutCountdowns: _showPersonalOverride == true,
         ),
-      if (_balanceState.change != null) _balancePanel(overlay: true),
     ],
   );
 
@@ -474,15 +545,18 @@ class _HudScreenState extends State<HudScreen> {
     return (
       panels: () {
         final showPanels =
-            data.allowed ||
-            _balanceState.change != null ||
-            (data.personal &&
-                PersonalPanel.hasOverlayContent(
-                  _hunger.reading,
-                  _thirst.reading,
-                ));
+            _showFlight(data) ||
+            (_showPersonal(data) &&
+                (_showPersonalOverride == true ||
+                    PersonalPanel.hasOverlayContent(
+                      _hunger.reading,
+                      _thirst.reading,
+                      environment: data.personalEnvironment,
+                    )));
         return showPanels ? _overlayPanels(data) : null;
       },
+      balance: () =>
+          _balanceState.change == null ? null : _balancePanel(overlay: true),
       crimeRating: _crimeRating ?? 0,
     );
   }
@@ -490,9 +564,12 @@ class _HudScreenState extends State<HudScreen> {
   Future<void> _initializeWindow() async {
     try {
       final feet = await _preferences.getBool('altitude_feet');
+      final pressureKpa = await _preferences.getBool('pressure_kpa');
       final hotkey = await _preferences.getInt('hotkey');
       final combatHotkey = await _preferences.getInt('combat_hotkey');
       final scriptHotkey = await _preferences.getInt('script_hotkey');
+      final panelHotkey = await _preferences.getInt('panel_hotkey');
+      final scriptEnabled = await _preferences.getBool('script_enabled');
       final x = await _preferences.getDouble('hud_position_x');
       final y = await _preferences.getDouble('hud_position_y');
       final scale = await _preferences.getInt('overlay_scale_percent');
@@ -500,6 +577,8 @@ class _HudScreenState extends State<HudScreen> {
       if (!mounted) return;
       setState(() {
         _feet = feet ?? false;
+        if (!_pressureUnitEdited) _pressureKpa = pressureKpa ?? false;
+        if (!_scriptSettingEdited) _scriptEnabled = scriptEnabled ?? true;
         if (hotkey != null && hotkey >= 0x70 && hotkey <= 0x7b) {
           _hotkey = hotkey;
         }
@@ -524,6 +603,17 @@ class _HudScreenState extends State<HudScreen> {
                 0x75,
                 0x77,
               ].firstWhere((key) => key != _hotkey && key != _combatHotkey);
+        final taken = {_hotkey, _combatHotkey, _scriptHotkey};
+        final desiredPanel = panelHotkey ?? 0x77;
+        _panelHotkey =
+            desiredPanel >= 0x70 &&
+                desiredPanel <= 0x7b &&
+                !taken.contains(desiredPanel)
+            ? desiredPanel
+            : [
+                0x77,
+                for (var key = 0x70; key <= 0x7b; key++) key,
+              ].firstWhere((key) => !taken.contains(key));
         if (!_crimeOverrideEdited &&
             crime != null &&
             crime >= 0 &&
@@ -555,6 +645,7 @@ class _HudScreenState extends State<HudScreen> {
           onToggle: _requestToggle,
           onCombatToggle: _toggleCombat,
           onScriptTrigger: _triggerScript,
+          onPanelToggle: _togglePanel,
         ),
       );
       if (!mounted) return;
@@ -563,6 +654,7 @@ class _HudScreenState extends State<HudScreen> {
           _hotkey,
           _combatHotkey,
           scriptKey: _scriptHotkey,
+          panelKey: _panelHotkey,
         ),
       );
       if (mounted) setState(() => _windowReady = true);
@@ -593,11 +685,6 @@ class _HudScreenState extends State<HudScreen> {
     }
   }
 
-  void _requestHotkey(int? value) {
-    if (!mounted || _windowBusy || !_windowReady) return;
-    _pendingWindow = _changeHotkey(value);
-  }
-
   Future<void> _toggleOverlay() async {
     if (_windowBusy || !_windowReady) return;
     final enabling = !_overlay;
@@ -610,6 +697,11 @@ class _HudScreenState extends State<HudScreen> {
       _windowError = null;
     });
     try {
+      // The native controller hides the Flutter host when entering Overlay.
+      if (enabling && widget.window == null && _deathAudioEnabled) {
+        await _alerts.prepareDeath();
+        if (!mounted || _telemetry.status != TelemetryStatus.connected) return;
+      }
       await _serializeWindow(() => _window.setOverlay(enabling));
       if (enabling &&
           (!mounted || _telemetry.status != TelemetryStatus.connected)) {
@@ -619,8 +711,6 @@ class _HudScreenState extends State<HudScreen> {
       if (mounted) {
         setState(() => _overlay = enabling);
         if (enabling) {
-          final data = _currentData;
-          _lastRole = data?.actorStatePresent == true ? data?.role : null;
           _overlayRenderer.clear();
           _overlayRenderer.requestCapture();
         }
@@ -633,91 +723,48 @@ class _HudScreenState extends State<HudScreen> {
     }
   }
 
-  Future<void> _changeHotkey(int? value) async {
-    if (value == null ||
-        value == _hotkey ||
-        value == _combatHotkey ||
-        value == _scriptHotkey ||
-        _windowBusy ||
-        !_windowReady) {
+  void _requestHotkey(int? value) => _requestKey('hotkey', value);
+
+  void _requestCombatHotkey(int? value) => _requestKey('combat_hotkey', value);
+
+  void _requestScriptHotkey(int? value) => _requestKey('script_hotkey', value);
+
+  void _requestPanelHotkey(int? value) => _requestKey('panel_hotkey', value);
+
+  void _requestKey(String setting, int? value) {
+    if (value == null || !mounted || _windowBusy || !_windowReady) return;
+    if ({_hotkey, _combatHotkey, _scriptHotkey, _panelHotkey}.contains(value)) {
       return;
     }
+    _pendingWindow = _changeKey(setting, value);
+  }
+
+  Future<void> _changeKey(String setting, int value) async {
+    final overlayKey = setting == 'hotkey' ? value : _hotkey;
+    final combatKey = setting == 'combat_hotkey' ? value : _combatHotkey;
+    final scriptKey = setting == 'script_hotkey' ? value : _scriptHotkey;
+    final panelKey = setting == 'panel_hotkey' ? value : _panelHotkey;
     setState(() {
       _windowBusy = true;
       _windowError = null;
     });
     try {
       await _serializeWindow(
-        () =>
-            _window.setHotkeys(value, _combatHotkey, scriptKey: _scriptHotkey),
+        () => _window.setHotkeys(
+          overlayKey,
+          combatKey,
+          scriptKey: scriptKey,
+          panelKey: panelKey,
+        ),
       );
       if (mounted) {
-        setState(() => _hotkey = value);
-        unawaited(_saveInt('hotkey', value));
-      }
-    } catch (_) {
-      if (mounted) setState(() => _windowError = '设置快捷键失败，仍使用原快捷键。');
-    } finally {
-      if (mounted) setState(() => _windowBusy = false);
-    }
-  }
-
-  void _requestCombatHotkey(int? value) {
-    if (value == null ||
-        value == _combatHotkey ||
-        value == _hotkey ||
-        value == _scriptHotkey ||
-        _windowBusy ||
-        !_windowReady) {
-      return;
-    }
-    _pendingWindow = _changeCombatHotkey(value);
-  }
-
-  Future<void> _changeCombatHotkey(int value) async {
-    setState(() {
-      _windowBusy = true;
-      _windowError = null;
-    });
-    try {
-      await _serializeWindow(
-        () => _window.setHotkeys(_hotkey, value, scriptKey: _scriptHotkey),
-      );
-      if (mounted) {
-        setState(() => _combatHotkey = value);
-        unawaited(_saveInt('combat_hotkey', value));
-      }
-    } catch (_) {
-      if (mounted) setState(() => _windowError = '设置快捷键失败，仍使用原快捷键。');
-    } finally {
-      if (mounted) setState(() => _windowBusy = false);
-    }
-  }
-
-  void _requestScriptHotkey(int? value) {
-    if (value == null ||
-        value == _scriptHotkey ||
-        value == _hotkey ||
-        value == _combatHotkey ||
-        _windowBusy ||
-        !_windowReady) {
-      return;
-    }
-    _pendingWindow = _changeScriptHotkey(value);
-  }
-
-  Future<void> _changeScriptHotkey(int value) async {
-    setState(() {
-      _windowBusy = true;
-      _windowError = null;
-    });
-    try {
-      await _serializeWindow(
-        () => _window.setHotkeys(_hotkey, _combatHotkey, scriptKey: value),
-      );
-      if (mounted) {
-        setState(() => _scriptHotkey = value);
-        unawaited(_saveInt('script_hotkey', value));
+        setState(() {
+          _hotkey = overlayKey;
+          _combatHotkey = combatKey;
+          _scriptHotkey = scriptKey;
+          _panelHotkey = panelKey;
+        });
+        unawaited(_saveInt(setting, value));
       }
     } catch (_) {
       if (mounted) setState(() => _windowError = '设置快捷键失败，仍使用原快捷键。');
@@ -750,6 +797,25 @@ class _HudScreenState extends State<HudScreen> {
         );
       }
     }
+  }
+
+  void _setPressureKpa(bool value) {
+    setState(() {
+      _pressureUnitEdited = true;
+      _pressureKpa = value;
+    });
+    if (_overlay) _overlayRenderer.requestCapture();
+    _pressureUnitSave = _pressureUnitSave.then((_) async {
+      try {
+        await _preferences.setBool('pressure_kpa', value);
+      } catch (_) {
+        if (mounted) {
+          setState(
+            () => _settingsError = '无法保存设置，请检查程序目录权限及 hud_settings.json 格式。',
+          );
+        }
+      }
+    });
   }
 
   void _setOverlayScale(int? value) {
@@ -927,30 +993,53 @@ class _HudScreenState extends State<HudScreen> {
     if (_overlay) {
       return Scaffold(
         backgroundColor: Colors.transparent,
-        body: LayoutBuilder(
-          builder: (context, constraints) => Align(
-            alignment: Alignment(_positionX * 2 - 1, _positionY * 2 - 1),
-            child: SizedBox(
-              width: constraints.maxWidth.clamp(
-                0,
-                360 * _overlayScalePercent / 100,
-              ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxHeight: constraints.maxHeight),
-                child: SingleChildScrollView(
-                  child: FittedBox(
-                    alignment: Alignment.topLeft,
-                    child: SizedBox(
-                      width: 360,
-                      child: data == null
-                          ? const SizedBox.shrink()
-                          : _overlayPanels(data),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) => Align(
+                alignment: Alignment(_positionX * 2 - 1, _positionY * 2 - 1),
+                child: SizedBox(
+                  width: constraints.maxWidth.clamp(
+                    0,
+                    360 * _overlayScalePercent / 100,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: constraints.maxHeight,
+                    ),
+                    child: SingleChildScrollView(
+                      child: FittedBox(
+                        alignment: Alignment.topLeft,
+                        child: SizedBox(
+                          width: 360,
+                          child: data == null
+                              ? const SizedBox.shrink()
+                              : _overlayPanels(data),
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
+            if (data != null && _balanceState.change != null)
+              Align(
+                alignment: const Alignment(
+                  overlayBalanceX * 2 - 1,
+                  overlayBalanceY * 2 - 1,
+                ),
+                child: SizedBox(
+                  width: overlayBalanceWidth * overlayBalanceScale,
+                  child: FittedBox(
+                    child: SizedBox(
+                      width: overlayBalanceWidth,
+                      child: _balancePanel(overlay: true),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       );
     }
@@ -987,12 +1076,19 @@ class _HudScreenState extends State<HudScreen> {
                   passphraseError: _passphraseError,
                 ),
                 const SizedBox(height: 16),
-                if (data != null && data.allowed)
-                  HudPanel(data: data, feet: _feet, combat: _combat)
-                else if (data != null && data.personal)
+                if (data != null && _showFlight(data))
+                  HudPanel(
+                    data: data,
+                    feet: _feet,
+                    combat: _combat,
+                    showForAnyRole: true,
+                  )
+                else if (data != null && _showPersonal(data))
                   PersonalPanel(
                     hunger: _hunger.reading,
                     thirst: _thirst.reading,
+                    environment: data.personalEnvironment,
+                    pressureKpa: _pressureKpa,
                   )
                 else
                   HudWindowSection(
@@ -1023,6 +1119,8 @@ class _HudScreenState extends State<HudScreen> {
                 HudSettingsCard(
                   feet: _feet,
                   onFeetChanged: _setFeet,
+                  pressureKpa: _pressureKpa,
+                  onPressureKpaChanged: _setPressureKpa,
                   audioEnabled: _audioEnabled,
                   audioReady: _audioReady,
                   onAudioEnabled: _setAudioEnabled,
@@ -1036,9 +1134,13 @@ class _HudScreenState extends State<HudScreen> {
                   hotkey: _hotkey,
                   combatHotkey: _combatHotkey,
                   scriptHotkey: _scriptHotkey,
+                  panelHotkey: _panelHotkey,
+                  scriptEnabled: _scriptEnabled,
+                  onScriptEnabled: _setScriptEnabled,
                   onHotkey: _requestHotkey,
                   onCombatHotkey: _requestCombatHotkey,
                   onScriptHotkey: _requestScriptHotkey,
+                  onPanelHotkey: _requestPanelHotkey,
                   combat: _combat,
                   onCombatChanged: (_) => _toggleCombat(),
                   overlayScalePercent: _overlayScalePercent,

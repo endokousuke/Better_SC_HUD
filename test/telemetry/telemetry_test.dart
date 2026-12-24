@@ -256,7 +256,10 @@ void main() {
         ...m(4, m(1, utf8.encode('Hurston'))),
         ...f(5, 90),
       ];
-      return decodeTelemetry([...m(1, []), ...m(3, m(2, m(13, quantum)))]).frame;
+      return decodeTelemetry([
+        ...m(1, []),
+        ...m(3, m(2, m(13, quantum))),
+      ]).frame;
     }
 
     for (final state in [0, 1, 2, 3, 5, 99]) {
@@ -269,6 +272,52 @@ void main() {
     expect(traveling.quantumTraveling, isTrue);
     expect(traveling.destination, 'Hurston');
     expect(traveling.quantumEtaSeconds, 90);
+  });
+
+  test('decodes local conditions and exposes them only on foot or in EVA', () {
+    TelemetryFrame frame(int locomotion, List<int>? environment) {
+      final actor = [
+        ...m(1, [...f(8, 0.5), ...f(9, 0.25)]),
+        ...m(2, v(1, locomotion)),
+        if (environment != null) ...m(3, environment),
+      ];
+      return decodeTelemetry([...m(1, []), ...m(6, actor)]).frame;
+    }
+
+    final conditions = [...f(1, -40), ...f(2, 0.125), ...v(3, 1)];
+    for (final mode in [1, 2]) {
+      final decoded = frame(mode, conditions);
+      expect(
+        decoded.locomotion,
+        mode == 1 ? ActorLocomotion.onFoot : ActorLocomotion.eva,
+      );
+      expect(decoded.environment?.ambientRadiationRate, 0.125);
+      final environment = HudData.fromFrame(decoded).personalEnvironment!;
+      expect(environment.gravity, 0.5);
+      expect(environment.pressure, 0.25);
+      expect(environment.externalTemperature, -40);
+      expect(environment.breathableAtmosphere, isTrue);
+      expect(environment.radiationRate, 0.125);
+    }
+
+    for (final mode in [0, 3, 99]) {
+      expect(
+        HudData.fromFrame(frame(mode, conditions)).personalEnvironment,
+        isNull,
+      );
+    }
+    final missing = HudData.fromFrame(frame(2, null)).personalEnvironment!;
+    expect(missing.breathableAtmosphere, isNull);
+    expect(missing.radiationRate, isNull);
+    final vacuum = HudData.fromFrame(frame(2, [])).personalEnvironment!;
+    expect(vacuum.breathableAtmosphere, isFalse);
+    expect(vacuum.radiationRate, isNull);
+    for (final rate in [double.nan, double.infinity, -1.0]) {
+      final environment = HudData.fromFrame(
+        frame(2, f(2, rate)),
+      ).personalEnvironment!;
+      expect(environment.radiationRate, isNull);
+    }
   });
 
   test('decodes the main menu game state', () {

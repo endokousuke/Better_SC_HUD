@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sc_better_hud/hud/state/personal_environment.dart';
 import 'package:sc_better_hud/hud/widgets/hud_theme.dart' show hudGreen, hudRed;
 import 'package:sc_better_hud/hud/widgets/personal_panel.dart';
 import 'package:sc_better_hud/hud/state/vitals_tracker.dart';
@@ -36,6 +37,137 @@ Text textAt(WidgetTester tester, String key) =>
     tester.widget<Text>(find.byKey(ValueKey(key)));
 
 void main() {
+  testWidgets(
+    'shows environmental readings above vitals and red radiation below',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      for (final overlay in [false, true]) {
+        await tester.pumpWidget(
+          host(
+            PersonalPanel(
+              hunger: tracking,
+              thirst: tracking,
+              overlay: overlay,
+              environment: const PersonalEnvironment(
+                breathableAtmosphere: false,
+                gravity: 0.5,
+                pressure: 0.25,
+                externalTemperature: -40,
+                radiationRate: 0.125,
+              ),
+            ),
+            width: overlay ? 360 : 1300,
+          ),
+        );
+        final air = find.text('环境：不可呼吸');
+        final radiation = find.text('检测到辐射：0.1250');
+        for (final icon in [
+          Icons.air,
+          Icons.public,
+          Icons.speed,
+          Icons.thermostat,
+          Icons.warning_amber_rounded,
+        ]) {
+          expect(find.byIcon(icon), overlay ? findsNothing : findsOneWidget);
+        }
+        for (final warning in [air, radiation, find.text('外部温度：-40.0 °C')]) {
+          final style = tester.widget<Text>(warning).style!;
+          expect(style.color, hudRed);
+          expect(style.fontWeight, FontWeight.bold);
+          expect(style.fontSize, closeTo(overlay ? 13.915 : 15.4, 1e-8));
+        }
+        expect(find.text('当前重力：0.50 G'), findsOneWidget);
+        expect(find.text('环境气压：0.25 atm'), findsOneWidget);
+        expect(find.text('外部温度：-40.0 °C'), findsOneWidget);
+        final readings = [
+          air,
+          find.text('当前重力：0.50 G'),
+          find.text('环境气压：0.25 atm'),
+          find.text('外部温度：-40.0 °C'),
+        ];
+        for (var index = 1; index < readings.length; index++) {
+          if (overlay) {
+            expect(
+              tester.getTopLeft(readings[index]).dy,
+              greaterThan(tester.getBottomLeft(readings[index - 1]).dy),
+            );
+          } else {
+            expect(
+              tester.getCenter(readings[index]).dy,
+              tester.getCenter(air).dy,
+            );
+          }
+        }
+        final gravity = tester.widget<Text>(readings[1]);
+        expect(gravity.style?.fontSize, closeTo(overlay ? 12.65 : 15.4, 1e-8));
+        if (!overlay) {
+          expect(gravity.style?.color, Colors.white);
+          expect(gravity.style?.fontWeight, FontWeight.bold);
+        }
+        expect(
+          tester.getTopLeft(air).dy,
+          lessThan(tester.getTopLeft(find.text('NUTRITION')).dy),
+        );
+        expect(
+          tester.getTopLeft(radiation).dy,
+          greaterThan(
+            tester.getBottomLeft(find.byKey(const ValueKey('thirst-time'))).dy,
+          ),
+        );
+
+        await tester.pumpWidget(
+          host(
+            PersonalPanel(
+              hunger: unavailable,
+              thirst: unavailable,
+              overlay: overlay,
+              environment: const PersonalEnvironment(
+                breathableAtmosphere: true,
+                gravity: 1.21,
+                externalTemperature: 40.1,
+              ),
+            ),
+            width: 360,
+          ),
+        );
+        expect(find.text('环境：可呼吸'), findsOneWidget);
+        expect(find.textContaining('检测到辐射'), findsNothing);
+        for (final value in ['当前重力：1.21 G', '外部温度：40.1 °C']) {
+          final style = tester.widget<Text>(find.text(value)).style!;
+          expect(style.color, hudRed);
+          expect(style.fontWeight, FontWeight.bold);
+          expect(style.fontSize, closeTo(overlay ? 13.915 : 15.4, 1e-8));
+        }
+      }
+    },
+  );
+
+  testWidgets('temperature shows unsigned zero when rounded to zero', (
+    tester,
+  ) async {
+    for (final overlay in [false, true]) {
+      for (final temperature in [-0.0, -0.04, 0.04, -0.06]) {
+        await tester.pumpWidget(
+          host(
+            PersonalPanel(
+              hunger: unavailable,
+              thirst: unavailable,
+              overlay: overlay,
+              environment: PersonalEnvironment(
+                externalTemperature: temperature,
+              ),
+            ),
+          ),
+        );
+        final expected = temperature == -0.06 ? '-0.1' : '0';
+        expect(find.text('外部温度：$expected °C'), findsOneWidget);
+      }
+    }
+  });
+
   testWidgets('personal values and independent replenishment', (tester) async {
     await tester.pumpWidget(
       host(const PersonalPanel(hunger: tracking, thirst: replenishing)),
@@ -341,15 +473,12 @@ void main() {
       textAt(tester, 'balance-value').data,
       '123,456,789,012,345,678,901,234,567,890',
     );
-    expect(textAt(tester, 'balance-value').style?.color, hudGreen);
+    expect(textAt(tester, 'balance-value').style?.color, Colors.white);
     expect(
       textAt(tester, 'balance-change').data,
       '+12,345,678,901,234,567,890',
     );
-    expect(
-      textAt(tester, 'balance-change').style?.color,
-      const Color(0xFF64B5F6),
-    );
+    expect(textAt(tester, 'balance-change').style?.color, hudGreen);
     await tester.pumpWidget(
       host(
         BalancePanel(
@@ -380,12 +509,9 @@ void main() {
     );
     expect(tester.widget<Text>(find.text('UEC 余额')).style?.fontSize, 16.5);
     expect(textAt(tester, 'balance-value').style?.fontSize, 20);
-    expect(textAt(tester, 'balance-value').style?.color, hudGreen);
+    expect(textAt(tester, 'balance-value').style?.color, Colors.white);
     expect(textAt(tester, 'balance-change').style?.fontSize, 20);
-    expect(
-      textAt(tester, 'balance-change').style?.color,
-      const Color(0xFF64B5F6),
-    );
+    expect(textAt(tester, 'balance-change').style?.color, hudGreen);
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(
@@ -431,12 +557,14 @@ void main() {
     );
     expect(textAt(tester, 'balance-value').data, '—');
     expect(textAt(tester, 'balance-change').data, '0');
-    expect(
-      tester
-          .widget<Container>(find.byKey(const ValueKey('balance-panel')))
-          .decoration,
-      isNull,
-    );
+    final decoration =
+        tester
+                .widget<Container>(find.byKey(const ValueKey('balance-panel')))
+                .decoration
+            as BoxDecoration;
+    expect(decoration.borderRadius, const BorderRadius.all(Radius.circular(8)));
+    expect(decoration.gradient!.colors.every((color) => color.a < 1), isTrue);
+    expect(find.byIcon(Icons.account_balance_wallet_outlined), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

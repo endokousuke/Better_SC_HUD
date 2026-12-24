@@ -19,16 +19,23 @@ class HudPanel extends StatelessWidget {
     this.feet = false,
     this.overlay = false,
     this.combat = false,
+    this.showForAnyRole = false,
   });
   final HudData? data;
   final bool feet;
   final bool overlay;
   final bool combat;
+  final bool showForAnyRole;
 
   @override
   Widget build(BuildContext context) {
     final frame = data;
-    if (frame == null || !frame.allowed) return const SizedBox.shrink();
+    if (frame == null || (!showForAnyRole && !frame.allowed)) {
+      return const SizedBox.shrink();
+    }
+    final roleLabel = frame.allowed
+        ? (frame.role == 1 ? 'PILOT' : 'CREW')
+        : null;
     final hasAltitude = frame.hasValidAltitude;
     final location = _location(frame);
     final metrics =
@@ -175,7 +182,7 @@ class HudPanel extends StatelessWidget {
                   style: _overlayHeading,
                 ),
               ),
-              Text(frame.role == 1 ? 'PILOT' : 'CREW', style: _overlayHeading),
+              if (roleLabel != null) Text(roleLabel, style: _overlayHeading),
             ],
           ),
           const SizedBox(height: 5),
@@ -233,14 +240,15 @@ class HudPanel extends StatelessWidget {
                   ),
                 ),
               ),
-              Text(
-                frame.role == 1 ? 'PILOT' : 'CREW',
-                style: const TextStyle(
-                  color: hudCyan,
-                  fontSize: 11,
-                  letterSpacing: 1.5,
+              if (roleLabel != null)
+                Text(
+                  roleLabel,
+                  style: const TextStyle(
+                    color: hudCyan,
+                    fontSize: 11,
+                    letterSpacing: 1.5,
+                  ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 17),

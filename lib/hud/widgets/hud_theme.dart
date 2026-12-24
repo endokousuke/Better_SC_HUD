@@ -4,6 +4,12 @@ const hudCyan = Color(0xFF72E6E0);
 const hudMuted = Color(0xFF86A5AD);
 const hudRed = Color(0xFFFF646C);
 const hudGreen = Color(0xFF65FF80);
+const personalTextScale = 1.1;
+const personalOverlayWarningStyle = TextStyle(
+  color: hudRed,
+  fontSize: 11.5 * personalTextScale * 1.1,
+  fontWeight: FontWeight.bold,
+);
 const hudCardColor = Color(0xFF10232C);
 const hudCardBorder = Color(0xFF27535B);
 const hudCardRadius = Radius.circular(14);

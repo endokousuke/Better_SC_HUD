@@ -92,13 +92,17 @@ class HudBalanceState {
   void resetSession() => _earnings = null;
 
   void _cancelChanges() {
+    cancelDemo();
+    _balanceTimer?.cancel();
+    _balanceChange = null;
+  }
+
+  void cancelDemo() {
     _scriptResetTimer?.cancel();
     _scriptChangeTimer?.cancel();
     _scriptOffset = false;
     _scriptRunning = false;
     _scriptChange = null;
-    _balanceTimer?.cancel();
-    _balanceChange = null;
   }
 
   void dispose() => _cancelChanges();

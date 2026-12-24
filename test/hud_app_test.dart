@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:sc_better_hud/hud/audio/alert_audio.dart';
 import 'package:sc_better_hud/hud/hud_app.dart';
+import 'package:sc_better_hud/hud/overlay/hud_overlay_renderer.dart';
 import 'package:sc_better_hud/hud/audio/receipt_audio.dart';
 import 'package:sc_better_hud/platform/window_controller.dart';
 import 'package:sc_better_hud/telemetry/passphrase_store.dart';
@@ -181,12 +182,15 @@ class CapturedFrame {
     this.starsHeight = 0,
     this.starsRightInset = 0,
     this.starsTopInset = 0,
+    this.balance,
   });
   final Uint8List pixels;
   final int width, height;
   final double x, y;
   final Uint8List? starsPixels;
   final int starsWidth, starsHeight, starsRightInset, starsTopInset;
+  final ({Uint8List pixels, int width, int height, double x, double y})?
+  balance;
   bool get transparent => pixels.every((value) => value == 0);
 }
 
@@ -194,12 +198,14 @@ class FakeWindow implements HudWindowController {
   void Function()? toggle;
   void Function()? combatToggle;
   void Function()? scriptTrigger;
+  void Function()? panelToggle;
   bool overlay = false;
   bool failInitialize = false;
   bool failOverlay = false;
   int? hotkey;
   int? combatHotkey;
   int? scriptHotkey;
+  int? panelHotkey;
   final frames = <CapturedFrame>[];
   HudDisplayInfo display = const HudDisplayInfo(
     left: 0,
@@ -231,6 +237,7 @@ class FakeWindow implements HudWindowController {
     int starsHeight = 0,
     int starsRightInset = 0,
     int starsTopInset = 0,
+    ({Uint8List pixels, int width, int height, double x, double y})? balance,
   }) async {
     if (presentStarted case final started? when !started.isCompleted) {
       started.complete();
@@ -250,6 +257,7 @@ class FakeWindow implements HudWindowController {
         starsHeight: starsHeight,
         starsRightInset: starsRightInset,
         starsTopInset: starsTopInset,
+        balance: balance,
       ),
     );
   }
@@ -259,11 +267,13 @@ class FakeWindow implements HudWindowController {
     void Function()? onToggle,
     void Function()? onCombatToggle,
     void Function()? onScriptTrigger,
+    void Function()? onPanelToggle,
   }) async {
     if (failInitialize) throw StateError('unavailable');
     toggle = onToggle;
     combatToggle = onCombatToggle;
     scriptTrigger = onScriptTrigger;
+    panelToggle = onPanelToggle;
   }
 
   @override
@@ -279,10 +289,12 @@ class FakeWindow implements HudWindowController {
     int overlayKey,
     int combatKey, {
     int scriptKey = 0x76,
+    int? panelKey,
   }) async {
     hotkey = overlayKey;
     combatHotkey = combatKey;
     scriptHotkey = scriptKey;
+    panelHotkey = panelKey;
   }
 
   @override
@@ -433,6 +445,138 @@ void main() {
     },
   );
 
+  testWidgets('receipt demo switch blocks F7 and survives rebuilding the app', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final service = FakeTelemetry();
+    final window = FakeWindow();
+    final sink = FakeReceiptSink();
+    service.update(
+      TelemetryStatus.connected,
+      data: FakeFrame(role: 0, uecBalance: BigInt.from(100)),
+    );
+    Widget app() =>
+        HudApp(telemetry: service, window: window, receiptAudioSink: sink);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('script-enabled'));
+    tester.widget<Switch>(toggle).onChanged!(false);
+    await tester.pump();
+    expect(await SharedPreferencesAsync().getBool('script_enabled'), isFalse);
+    window.scriptTrigger!();
+    await tester.pump();
+    expect(sink.amounts, isEmpty);
+    expect(find.byKey(const ValueKey('balance-change')), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(HudApp(telemetry: service, window: window));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    service.dispose();
+  });
+
+  testWidgets(
+    'panel hotkey switches the quantum and personal views in both modes',
+    (tester) async {
+      final service = FakeTelemetry();
+      final window = FakeWindow();
+      service.update(
+        TelemetryStatus.connected,
+        data: FakeFrame(
+          role: 1,
+          quantumTraveling: true,
+          destination: 'Stanton',
+          hunger: const Gauge(current: 8, max: 100),
+        ),
+      );
+      await tester.pumpWidget(HudApp(telemetry: service, window: window));
+      await tester.pumpAndSettle();
+      expect(window.panelHotkey, 0x77);
+      expect(find.text('量子目的地'), findsOneWidget);
+      window.panelToggle!();
+      await tester.pump();
+      expect(find.text('量子目的地'), findsNothing);
+      expect(find.text('NUTRITION'), findsOneWidget);
+      await tester.tap(find.text('进入 Overlay'));
+      await tester.pump();
+      expect(find.text('NUTRITION'), findsOneWidget);
+      window.panelToggle!();
+      await tester.pump();
+      expect(find.text('量子目的地'), findsOneWidget);
+      expect(find.text('NUTRITION'), findsNothing);
+      window.toggle!();
+      await tester.pumpAndSettle();
+      expect(find.text('量子目的地'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      service.dispose();
+    },
+  );
+
+  testWidgets(
+    'seat changes return F8 to automatic selection in window and overlay',
+    (tester) async {
+      final service = FakeTelemetry();
+      final window = FakeWindow();
+      const pilot = TelemetryFrame(
+        role: 1,
+        locomotion: ActorLocomotion.seated,
+        seatName: 'Pilot',
+      );
+      void send(TelemetryFrame frame) =>
+          service.update(TelemetryStatus.connected, data: frame);
+      send(pilot);
+      await tester.pumpWidget(HudApp(telemetry: service, window: window));
+      await tester.pumpAndSettle();
+      for (final overlay in [false, true]) {
+        if (overlay) {
+          window.toggle!();
+          await tester.pump();
+        }
+        window.panelToggle!();
+        send(pilot);
+        await tester.pump();
+        expect(find.text('NUTRITION'), findsOneWidget);
+        expect(find.text('飞行仪表'), findsNothing);
+
+        send(const TelemetryFrame(role: 0, locomotion: ActorLocomotion.onFoot));
+        send(pilot);
+        await tester.pump();
+        expect(find.text('飞行仪表'), findsOneWidget);
+
+        window.panelToggle!();
+        send(
+          const TelemetryFrame(
+            role: 1,
+            locomotion: ActorLocomotion.seated,
+            seatName: 'Pilot',
+            actorChangedSeat: true,
+          ),
+        );
+        await tester.pump();
+        expect(find.text('飞行仪表'), findsOneWidget);
+
+        window.panelToggle!();
+        send(
+          const TelemetryFrame(
+            role: 3,
+            locomotion: ActorLocomotion.seated,
+            seatName: 'Copilot',
+          ),
+        );
+        await tester.pump();
+        expect(find.text('CREW'), findsOneWidget);
+        send(pilot);
+        await tester.pump();
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      service.dispose();
+    },
+  );
+
   testWidgets('combat hotkey toggles independently in window and overlay', (
     tester,
   ) async {
@@ -503,6 +647,97 @@ void main() {
       service.dispose();
     },
   );
+
+  testWidgets(
+    'EVA environment renders in the native overlay without countdowns',
+    (tester) async {
+      final service = FakeTelemetry();
+      final window = FakeWindow();
+      service.update(
+        TelemetryStatus.connected,
+        data: const TelemetryFrame(
+          role: 0,
+          locomotion: ActorLocomotion.eva,
+          environment: ActorEnvironment(
+            breathableAtmosphere: false,
+            ambientRadiationRate: 0.5,
+          ),
+        ),
+      );
+      await tester.pumpWidget(HudApp(telemetry: service, window: window));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('进入 Overlay'));
+      await tester.pump(const Duration(milliseconds: 100));
+      for (
+        var i = 0;
+        i < 60 && !window.frames.any((f) => !f.transparent);
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(window.frames.any((f) => !f.transparent), isTrue);
+      expect(find.text('环境：不可呼吸'), findsOneWidget);
+      expect(find.text('检测到辐射：0.5000'), findsOneWidget);
+      expect(find.text('NUTRITION'), findsNothing);
+
+      service.update(
+        TelemetryStatus.connected,
+        data: const TelemetryFrame(role: 0, locomotion: ActorLocomotion.seated),
+      );
+      for (var i = 0; i < 60 && !window.frames.last.transparent; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(window.frames.last.transparent, isTrue);
+      expect(find.textContaining('检测到辐射'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      service.dispose();
+    },
+  );
+
+  testWidgets('pressure unit is saved and used in both window modes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final service = FakeTelemetry();
+    final window = FakeWindow();
+    final preferences = SharedPreferencesAsync();
+    service.update(
+      TelemetryStatus.connected,
+      data: const TelemetryFrame(
+        role: 0,
+        locomotion: ActorLocomotion.onFoot,
+        pressure: 0.25126,
+      ),
+    );
+    await tester.pumpWidget(HudApp(telemetry: service, window: window));
+    await tester.pumpAndSettle();
+    expect(find.text('环境气压：0.25 atm'), findsOneWidget);
+    expect(find.text('环境气压单位'), findsOneWidget);
+    final selector = find.byKey(const ValueKey('pressure-unit'));
+    tester.widget<SegmentedButton<bool>>(selector).onSelectionChanged!({true});
+    await tester.pumpAndSettle();
+    expect(await preferences.getBool('pressure_kpa'), isTrue);
+    expect(find.text('环境气压：25.13 kPa'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(HudApp(telemetry: service, window: window));
+    await tester.pumpAndSettle();
+    expect(find.text('环境气压：25.13 kPa'), findsOneWidget);
+    window.toggle!();
+    await tester.pumpAndSettle();
+    expect(find.text('环境气压：25.13 kPa'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    service.dispose();
+  });
 
   testWidgets('personal overlay clears when its last countdown disappears', (
     tester,
@@ -686,6 +921,31 @@ void main() {
     expect(find.text('+50'), findsOneWidget);
     expect(find.text('本次净收益  50 UEC'), findsOneWidget);
     expect(find.text('近 1 小时净收益  50 UEC'), findsOneWidget);
+    for (var i = 0; i < 60 && window.frames.last.balance == null; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    final captured = window.frames.last;
+    expect(captured.transparent, isTrue);
+    expect(
+      (captured.balance?.x, captured.balance?.y),
+      (overlayBalanceX, overlayBalanceY),
+    );
+    final balance = captured.balance!;
+    expect(balance.width, (overlayBalanceWidth * overlayBalanceScale).round());
+    expect(balance.height, lessThan(180));
+    int alphaAt(int x, int y) =>
+        balance.pixels[(y * balance.width + x) * 4 + 3];
+    expect(alphaAt(0, 0), 0);
+    expect(alphaAt(balance.width ~/ 2, 4), inExclusiveRange(0, 255));
+    final screenTop = ((window.display.height - balance.height) * balance.y)
+        .round();
+    expect(
+      screenTop,
+      closeTo(window.display.height * overlayBalanceY, 180 * overlayBalanceY),
+    );
     await tester.pump(const Duration(seconds: 2));
     service.update(TelemetryStatus.connected, data: frame(130));
     await tester.pump();
@@ -819,10 +1079,11 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     final service = FakeTelemetry();
     final sink = FakeAlertSink();
+    final window = FakeWindow();
     final preferences = SharedPreferencesAsync();
     await preferences.setBool('audio_death_enabled', false);
     await tester.pumpWidget(
-      HudApp(telemetry: service, window: FakeWindow(), audioSink: sink),
+      HudApp(telemetry: service, window: window, audioSink: sink),
     );
     await tester.pumpAndSettle();
 
@@ -867,6 +1128,13 @@ void main() {
     sendDeathEvent();
     await tester.pump();
     expect(sink.deaths, 1);
+    await tester.ensureVisible(find.text('进入 Overlay'));
+    await tester.tap(find.text('进入 Overlay'));
+    await tester.pump();
+    expect(find.text('进入 Overlay'), findsNothing);
+    sendDeathEvent();
+    await tester.pump();
+    expect(sink.deaths, 2);
 
     await tester.pumpWidget(const SizedBox.shrink());
     service.dispose();
@@ -1248,7 +1516,7 @@ void main() {
     await tester.ensureVisible(combatKey);
     await tester.tap(combatKey);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('F8').last);
+    await tester.tap(find.text('F10').last);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('position-水平')));
     await tester.enterText(find.byKey(const ValueKey('position-水平')), '42.5');
@@ -1261,7 +1529,7 @@ void main() {
     await tester.pumpWidget(HudApp(telemetry: service, window: window));
     await tester.pumpAndSettle();
     expect(window.hotkey, 0x78);
-    expect(window.combatHotkey, 0x77);
+    expect(window.combatHotkey, 0x79);
     expect(
       tester
           .widget<TextField>(find.byKey(const ValueKey('position-水平')))

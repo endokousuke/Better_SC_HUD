@@ -49,6 +49,8 @@ class ReceiptAudioController {
   /// The current announcement can finish.
   void clearPending() => _pending.clear();
 
+  void clearPendingDemos() => _pending.removeWhere((receipt) => receipt.demo);
+
   /// Invalid values are ignored. Valid values apply to active playback too.
   void setVolume(double value) {
     if (_disposed || !value.isFinite || value < 0 || value > 1) return;

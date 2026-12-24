@@ -133,6 +133,17 @@ class AlertAudioController {
 
   void clearDeath() => _death.update(false);
 
+  /// Prepare the one-shot MP3 while the Flutter host is still visible.
+  Future<void> prepareDeath() async {
+    if (_disposed || _sink is! _PlayerSink) return;
+    try {
+      await _sink.prepareDeath();
+    } catch (_) {
+      // A later playback can retry with a fresh source.
+      _reportError();
+    }
+  }
+
   Future<void> dispose() {
     if (_disposeFuture case final future?) return future;
     _disposed = true;
@@ -261,7 +272,13 @@ class _PlayerSink implements AlertAudioSink {
   late final _PlayerLane _pullUp = _PlayerLane(_cache, 'pull-up.wav');
   late final _PlayerLane _altitude = _PlayerLane(_cache, 'altitude.wav');
   late final _PlayerLane _rwr = _PlayerLane(_cache, 'rwr.wav');
-  late final _PlayerLane _death = _PlayerLane(_cache, 'die_voice.mp3');
+  late final _PlayerLane _death = _PlayerLane(
+    _cache,
+    'die_voice.mp3',
+    keepSource: true,
+  );
+
+  Future<void> prepareDeath() => _death.prepare();
 
   @override
   Future<void> setVolume(double volume) => Future.wait([
@@ -310,11 +327,13 @@ class _PlayerSink implements AlertAudioSink {
 }
 
 class _PlayerLane {
-  _PlayerLane(this._cache, this._asset);
+  _PlayerLane(this._cache, this._asset, {this.keepSource = false});
 
   final AudioCache _cache;
   final String _asset;
+  final bool keepSource;
   AudioPlayer? _player;
+  Future<void>? _preparation;
   Completer<void>? _completion;
   int _generation = 0;
   double _volume = 1;
@@ -329,8 +348,38 @@ class _PlayerLane {
     return operation;
   }
 
+  Future<void> prepare() => _preparation ??= _prepare(_generation);
+
+  Future<void> _prepare(int generation) async {
+    try {
+      await _cache.loadPath(_asset);
+      if (generation != _generation) return;
+      final player = _player ??= AudioPlayer()..audioCache = _cache;
+      await setVolume(_volume);
+      if (generation != _generation) return;
+      await player.setReleaseMode(ReleaseMode.stop);
+      if (generation != _generation) return;
+      await player.setSource(AssetSource(_asset));
+    } catch (_) {
+      _preparation = null;
+      rethrow;
+    }
+  }
+
   Future<void> play() async {
     final generation = _generation;
+    if (keepSource) {
+      await prepare();
+    } else {
+      await _preparePlayback(generation);
+    }
+    if (generation != _generation) return;
+    final player = _player!;
+
+    await _playPrepared(player, generation);
+  }
+
+  Future<void> _preparePlayback(int generation) async {
     // Load before player creation to avoid an unobserved initialization error
     // if the asset is missing.
     await _cache.loadPath(_asset);
@@ -339,8 +388,9 @@ class _PlayerLane {
     await setVolume(_volume);
     if (generation != _generation) return;
     await player.setReleaseMode(ReleaseMode.release);
-    if (generation != _generation) return;
+  }
 
+  Future<void> _playPrepared(AudioPlayer player, int generation) async {
     final completion = _completion = Completer<void>();
     // Observe event errors immediately, even before player.play() returns.
     final result = completion.future.then<(Object, StackTrace)?>(
@@ -364,7 +414,11 @@ class _PlayerLane {
       },
     );
     try {
-      await player.play(AssetSource(_asset));
+      if (keepSource) {
+        await player.resume();
+      } else {
+        await player.play(AssetSource(_asset));
+      }
       if (generation != _generation) {
         // A native resume may have raced the first stop.
         await player.stop();
@@ -381,7 +435,14 @@ class _PlayerLane {
     _generation++;
     final completion = _completion;
     if (completion != null && !completion.isCompleted) completion.complete();
-    await _player?.stop();
+    if (keepSource) {
+      final preparation = _preparation;
+      _preparation = null;
+      await preparation?.catchError((Object _) {});
+      await _player?.release();
+    } else {
+      await _player?.stop();
+    }
   }
 
   Future<void> dispose() async {

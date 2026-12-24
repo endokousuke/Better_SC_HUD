@@ -45,6 +45,8 @@ class HudWindowController {
   bool combat_key_down_ = false;
   int script_hotkey_ = VK_F7;
   bool script_key_down_ = false;
+  int panel_hotkey_ = 0;
+  bool panel_key_down_ = false;
   UINT_PTR hook_generation_ = 0;
   DWORD post_error_ = ERROR_SUCCESS;
   bool overlay_ = false;
@@ -58,6 +60,11 @@ class HudWindowController {
   int stars_height_ = 0;
   int stars_right_inset_ = 0;
   int stars_top_inset_ = 0;
+  std::vector<uint8_t> balance_pixels_;
+  int balance_width_ = 0;
+  int balance_height_ = 0;
+  double balance_x_ = 0;
+  double balance_y_ = 0;
   int frame_width_ = 0;
   int frame_height_ = 0;
   double frame_x_ = 1.0;

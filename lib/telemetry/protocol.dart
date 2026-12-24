@@ -8,6 +8,8 @@ import 'package:protobuf/protobuf.dart';
 import 'telemetry_frame.dart';
 
 const _actorDeadEvent = 2; // GAME_EVENT_TYPE_ACTOR_DEAD
+const _actorEnterSeatEvent = 3;
+const _actorLeaveSeatEvent = 4;
 
 class DecodedTelemetry {
   const DecodedTelemetry(this.sequence, this.frame);
@@ -94,10 +96,12 @@ TelemetryLocation? _location(UnknownFieldSet? actor) {
   );
 }
 
-bool _hasActorDeath(UnknownFieldSet root) {
+Set<int> _eventTypes(UnknownFieldSet root) {
   final events = _message(root, 5)?.getField(1)?.lengthDelimited;
-  return events?.any((bytes) => _enum(_parse(bytes), 1) == _actorDeadEvent) ??
-      false;
+  return {
+    if (events != null)
+      for (final bytes in events) _enum(_parse(bytes), 1),
+  };
 }
 
 DecodedTelemetry decodeTelemetry(List<int> bytes) {
@@ -110,6 +114,8 @@ DecodedTelemetry decodeTelemetry(List<int> bytes) {
   final actorFrame = _message(root, 6);
   final actor = _message(actorFrame, 2);
   final vitals = _message(actorFrame, 1);
+  final environment = _message(actorFrame, 3);
+  final events = _eventTypes(root);
   final vehicle = _message(_message(root, 3), 2);
   final flight = _message(vehicle, 8);
   final instruments = _message(flight, 3);
@@ -123,8 +129,25 @@ DecodedTelemetry decodeTelemetry(List<int> bytes) {
     TelemetryFrame(
       role: _enum(actor, 2),
       actorStatePresent: actor != null,
-      actorDied: _hasActorDeath(root),
+      actorDied: events.contains(_actorDeadEvent),
+      actorChangedSeat:
+          events.contains(_actorEnterSeatEvent) ||
+          events.contains(_actorLeaveSeatEvent),
+      seatName: _string(actor, 3),
       atMainMenu: _enum(_message(root, 9), 1) == 1,
+      locomotion: switch (_enum(actor, 1)) {
+        1 => ActorLocomotion.onFoot,
+        2 => ActorLocomotion.eva,
+        3 => ActorLocomotion.seated,
+        _ => ActorLocomotion.unspecified,
+      },
+      environment: environment == null
+          ? null
+          : ActorEnvironment(
+              breathableAtmosphere: _enum(environment, 3) != 0,
+              externalTemperature: _float(environment, 1),
+              ambientRadiationRate: _float(environment, 2),
+            ),
       uecBalance: _int64(actor, 4),
       crimeStat: _uint32(actor, 8),
       health: _gauge(vitals, 1),

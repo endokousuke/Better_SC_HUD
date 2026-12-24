@@ -15,14 +15,17 @@ namespace {
 constexpr UINT kToggleMessage = WM_APP + 37;
 constexpr UINT kCombatToggleMessage = WM_APP + 38;
 constexpr UINT kScriptTriggerMessage = WM_APP + 39;
+constexpr UINT kPanelToggleMessage = WM_APP + 40;
 constexpr UINT_PTR kTimerId = 0x5343;
 constexpr UINT kRefreshMs = 500;
 constexpr wchar_t kOverlayClass[] = L"ScBetterHudOverlay";
 
-bool ValidHotkeys(int overlay, int combat, int script) {
+bool ValidHotkeys(int overlay, int combat, int script, int panel) {
   auto valid = [](int key) { return key >= VK_F1 && key <= VK_F12; };
   return valid(overlay) && valid(combat) && valid(script) &&
-         overlay != combat && overlay != script && combat != script;
+         overlay != combat && overlay != script && combat != script &&
+         (panel == 0 || (valid(panel) && panel != overlay &&
+                         panel != combat && panel != script));
 }
 
 LRESULT CALLBACK OverlayProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -115,7 +118,7 @@ HudWindowController::HudWindowController(HWND window,
           const auto* arg = call.arguments();
           const auto* value = arg ? std::get_if<int32_t>(arg) : nullptr;
           if (!hook_) return result->Error("not_initialized", "Call initialize first");
-          if (!value || !ValidHotkeys(*value, combat_hotkey_, script_hotkey_)) {
+          if (!value || !ValidHotkeys(*value, combat_hotkey_, script_hotkey_, panel_hotkey_)) {
             return result->Error("invalid_hotkey", "Keys must be distinct F1 through F12");
           }
           hotkey_ = *value;
@@ -128,19 +131,25 @@ HudWindowController::HudWindowController(HWND window,
           auto overlay = map->find(flutter::EncodableValue("overlay"));
           auto combat = map->find(flutter::EncodableValue("combat"));
           auto script = map->find(flutter::EncodableValue("script"));
+          auto panel = map->find(flutter::EncodableValue("panel"));
           const auto* a = overlay == map->end() ? nullptr : std::get_if<int32_t>(&overlay->second);
           const auto* b = combat == map->end() ? nullptr : std::get_if<int32_t>(&combat->second);
           const int32_t default_script = VK_F7;
           const auto* c = script == map->end() ? &default_script : std::get_if<int32_t>(&script->second);
-          if (!a || !b || !c || !ValidHotkeys(*a, *b, *c)) {
+          const int32_t no_panel = 0;
+          const auto* d = panel == map->end() ? &no_panel : std::get_if<int32_t>(&panel->second);
+          if (!a || !b || !c || !d || (panel != map->end() && *d == 0) ||
+              !ValidHotkeys(*a, *b, *c, *d)) {
             return result->Error("invalid_hotkey", "Keys must be distinct F1 through F12");
           }
           hotkey_ = *a;
           combat_hotkey_ = *b;
           script_hotkey_ = *c;
+          panel_hotkey_ = *d;
           key_down_ = (GetAsyncKeyState(hotkey_) & 0x8000) != 0;
           combat_key_down_ = (GetAsyncKeyState(combat_hotkey_) & 0x8000) != 0;
           script_key_down_ = (GetAsyncKeyState(script_hotkey_) & 0x8000) != 0;
+          panel_key_down_ = panel_hotkey_ != 0 && (GetAsyncKeyState(panel_hotkey_) & 0x8000) != 0;
         } else if (call.method_name() == "dispose") {
           if (!Dispose(&error)) return result->Error("dispose_failed", error);
         } else {
@@ -170,6 +179,7 @@ bool HudWindowController::Initialize(std::string* error) {
   key_down_ = (GetAsyncKeyState(hotkey_) & 0x8000) != 0;
   combat_key_down_ = (GetAsyncKeyState(combat_hotkey_) & 0x8000) != 0;
   script_key_down_ = (GetAsyncKeyState(script_hotkey_) & 0x8000) != 0;
+  panel_key_down_ = panel_hotkey_ != 0 && (GetAsyncKeyState(panel_hotkey_) & 0x8000) != 0;
   ++hook_generation_;
   hook_owner_ = this;
   hook_ = SetWindowsHookExW(WH_KEYBOARD_LL, KeyboardProc,
@@ -198,14 +208,18 @@ LRESULT CALLBACK HudWindowController::KeyboardProc(int code, WPARAM wparam,
     const bool overlay_key = key->vkCode == static_cast<DWORD>(self->hotkey_);
     const bool combat_key = key->vkCode == static_cast<DWORD>(self->combat_hotkey_);
     const bool script_key = key->vkCode == static_cast<DWORD>(self->script_hotkey_);
-    if (overlay_key || combat_key || script_key) {
+    const bool panel_key = self->panel_hotkey_ != 0 &&
+        key->vkCode == static_cast<DWORD>(self->panel_hotkey_);
+    if (overlay_key || combat_key || script_key || panel_key) {
       bool& down = overlay_key ? self->key_down_ :
-                   combat_key ? self->combat_key_down_ : self->script_key_down_;
+                   combat_key ? self->combat_key_down_ :
+                   script_key ? self->script_key_down_ : self->panel_key_down_;
       if (UpdateHotkeyState(wparam, &down)) {
         const UINT message = overlay_key ? kToggleMessage :
-                             combat_key ? kCombatToggleMessage : kScriptTriggerMessage;
+                             combat_key ? kCombatToggleMessage :
+                             script_key ? kScriptTriggerMessage : kPanelToggleMessage;
         if (!PostMessage(self->window_, message,
-                         script_key ? self->hook_generation_ : 0, 0)) {
+                         (script_key || panel_key) ? self->hook_generation_ : 0, 0)) {
           self->post_error_ = GetLastError();
           if (self->post_error_ == ERROR_SUCCESS) self->post_error_ = ERROR_GEN_FAILURE;
         }
@@ -273,6 +287,9 @@ bool HudWindowController::RestoreWindow(std::string* error) {
   stars_pixels_.clear();
   stars_width_ = 0;
   stars_height_ = 0;
+  balance_pixels_.clear();
+  balance_width_ = 0;
+  balance_height_ = 0;
   frame_width_ = 0;
   frame_height_ = 0;
   if (!saved_) {
@@ -409,6 +426,39 @@ bool HudWindowController::RefreshOverlay(std::string* error) {
       *error = "Invalid wanted stars frame";
       return false;
     }
+    const auto* balance_value = get("balance");
+    const std::vector<uint8_t>* balance_pixels = nullptr;
+    const int32_t* balance_width = nullptr;
+    const int32_t* balance_height = nullptr;
+    const double* balance_x = nullptr;
+    const double* balance_y = nullptr;
+    if (balance_value) {
+      const auto* balance = std::get_if<flutter::EncodableMap>(balance_value);
+      if (!balance) {
+        *error = "Expected a balance frame map";
+        return false;
+      }
+      auto field = [balance](const char* key) -> const flutter::EncodableValue* {
+        auto it = balance->find(flutter::EncodableValue(key));
+        return it == balance->end() ? nullptr : &it->second;
+      };
+      balance_pixels = std::get_if<std::vector<uint8_t>>(field("pixels"));
+      balance_width = std::get_if<int32_t>(field("width"));
+      balance_height = std::get_if<int32_t>(field("height"));
+      balance_x = std::get_if<double>(field("x"));
+      balance_y = std::get_if<double>(field("y"));
+      if (!balance_pixels || !balance_width || !balance_height ||
+          !balance_x || !balance_y || *balance_width <= 0 ||
+          *balance_height <= 0 || *balance_width > 4096 ||
+          *balance_height > 4096 ||
+          balance_pixels->size() !=
+              static_cast<size_t>(*balance_width) * *balance_height * 4 ||
+          !std::isfinite(*balance_x) || !std::isfinite(*balance_y) ||
+          *balance_x < 0 || *balance_x > 1 || *balance_y < 0 || *balance_y > 1) {
+        *error = "Invalid balance frame or normalized position";
+        return false;
+      }
+    }
     pixels_ = *p;
     frame_width_ = *w;
     frame_height_ = *h;
@@ -419,6 +469,11 @@ bool HudWindowController::RefreshOverlay(std::string* error) {
     stars_height_ = sp ? *sh : 0;
     stars_right_inset_ = sp ? *sr : 0;
     stars_top_inset_ = sp ? *st : 0;
+    balance_pixels_ = balance_pixels ? *balance_pixels : std::vector<uint8_t>{};
+    balance_width_ = balance_width ? *balance_width : 0;
+    balance_height_ = balance_height ? *balance_height : 0;
+    balance_x_ = balance_x ? *balance_x : 0;
+    balance_y_ = balance_y ? *balance_y : 0;
     if (overlay_ && bounds_valid_) return DrawFrame(overlay_bounds_, error);
     return true;
   }
@@ -460,20 +515,26 @@ bool HudWindowController::RefreshOverlay(std::string* error) {
         dst[out + 2] = pixels_[src]; dst[out + 3] = pixels_[src + 3];
       }
     }
-    // Composite the independently positioned premultiplied RGBA stars over HUD.
-    const int sx = std::max(0, width - stars_width_ - stars_right_inset_);
-    const int sy = stars_top_inset_;
-    for (int y = 0; y < stars_height_ && y + sy < height; ++y) {
-      for (int x = 0; x < stars_width_ && x + sx < width; ++x) {
-        const size_t src = (static_cast<size_t>(y) * stars_width_ + x) * 4;
-        const size_t out = (static_cast<size_t>(y + sy) * width + x + sx) * 4;
-        const unsigned int inverse = 255 - stars_pixels_[src + 3];
-        dst[out] = static_cast<uint8_t>(stars_pixels_[src + 2] + (dst[out] * inverse + 127) / 255);
-        dst[out + 1] = static_cast<uint8_t>(stars_pixels_[src + 1] + (dst[out + 1] * inverse + 127) / 255);
-        dst[out + 2] = static_cast<uint8_t>(stars_pixels_[src] + (dst[out + 2] * inverse + 127) / 255);
-        dst[out + 3] = static_cast<uint8_t>(stars_pixels_[src + 3] + (dst[out + 3] * inverse + 127) / 255);
+    // Composite independently positioned premultiplied RGBA layers over the HUD.
+    auto composite = [&](const std::vector<uint8_t>& pixels, int layer_width,
+                         int layer_height, int left, int top) {
+      for (int y = 0; y < layer_height && y + top < height; ++y) {
+        for (int x = 0; x < layer_width && x + left < width; ++x) {
+          const size_t src = (static_cast<size_t>(y) * layer_width + x) * 4;
+          const size_t out = (static_cast<size_t>(y + top) * width + x + left) * 4;
+          const unsigned int inverse = 255 - pixels[src + 3];
+          dst[out] = static_cast<uint8_t>(pixels[src + 2] + (dst[out] * inverse + 127) / 255);
+          dst[out + 1] = static_cast<uint8_t>(pixels[src + 1] + (dst[out + 1] * inverse + 127) / 255);
+          dst[out + 2] = static_cast<uint8_t>(pixels[src] + (dst[out + 2] * inverse + 127) / 255);
+          dst[out + 3] = static_cast<uint8_t>(pixels[src + 3] + (dst[out + 3] * inverse + 127) / 255);
+        }
       }
-    }
+    };
+    composite(balance_pixels_, balance_width_, balance_height_,
+              static_cast<int>(std::round(std::max(0, width - balance_width_) * balance_x_)),
+              static_cast<int>(std::round(std::max(0, height - balance_height_) * balance_y_)));
+    composite(stars_pixels_, stars_width_, stars_height_,
+              std::max(0, width - stars_width_ - stars_right_inset_), stars_top_inset_);
     POINT target{bounds.left, bounds.top}, source{0, 0};
     SIZE size{width, height};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
@@ -523,6 +584,10 @@ std::optional<LRESULT> HudWindowController::HandleMessage(UINT message,
   }
   if (message == kScriptTriggerMessage) {
     if (hook_ && wparam == hook_generation_) SendEvent("onScriptTrigger", "");
+    return 0;
+  }
+  if (message == kPanelToggleMessage) {
+    if (hook_ && wparam == hook_generation_) SendEvent("onPanelToggle", "");
     return 0;
   }
   if (overlay_ && message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;

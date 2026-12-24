@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 import '../../telemetry/telemetry_frame.dart';
+import 'personal_environment.dart';
 
 /// The baseline survives temporary telemetry gaps within a game session.
 class EarningsSession {
@@ -34,6 +35,7 @@ class HudData {
   const HudData({
     required this.role,
     this.actorStatePresent = true,
+    this.personalEnvironment,
     int? crimeStat,
     this.radarAltitude,
     this.speedMetersPerSecond,
@@ -55,6 +57,7 @@ class HudData {
   factory HudData.fromFrame(TelemetryFrame frame) => HudData(
     role: frame.role,
     actorStatePresent: frame.actorStatePresent,
+    personalEnvironment: PersonalEnvironment.fromFrame(frame),
     crimeStat: frame.crimeStat,
     radarAltitude: frame.radarAltitude,
     speedMetersPerSecond: frame.speedMetersPerSecond,
@@ -72,6 +75,7 @@ class HudData {
 
   final int role;
   final bool actorStatePresent;
+  final PersonalEnvironment? personalEnvironment;
   final int? _crimeStat;
 
   /// Unclamped uint32 crime stat; null when unavailable or invalid.
@@ -90,8 +94,9 @@ class HudData {
   final double? quantumEtaSeconds;
   final TelemetryLocation? location;
 
-  bool get allowed => role == 1 || role == 3;
-  bool get personal => actorStatePresent && role == 0;
+  bool get allowed => personalEnvironment == null && (role == 1 || role == 3);
+  bool get personal =>
+      actorStatePresent && (role == 0 || personalEnvironment != null);
   double? get altitude => validRadarAltitude(radarAltitude);
 
   /// UI can use this to hide both altitude and vertical speed in deep space.

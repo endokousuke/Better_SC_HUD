@@ -9,7 +9,20 @@ import 'package:flutter/rendering.dart';
 import '../../platform/window_controller.dart';
 import '../widgets/wanted_stars.dart';
 
-typedef OverlayContent = ({Widget? Function() panels, int crimeRating});
+/// Position within the screen space available after subtracting the panel size.
+/// Increasing x moves right, increasing y moves down.
+const overlayBalanceX = 0.50;
+const overlayBalanceY = 0.20;
+const overlayBalanceWidth = 360.0;
+const overlayBalanceScale = 1.2;
+
+typedef OverlayContent = ({
+  Widget? Function() panels,
+  Widget? Function() balance,
+  int crimeRating,
+});
+
+typedef _PanelImage = ({Uint8List pixels, int width, int height});
 
 /// Coalesces HUD updates and paints frames for the native overlay window.
 class HudOverlayRenderer {
@@ -119,11 +132,6 @@ class HudOverlayRenderer {
     final content = _content();
     if (content == null) return;
     bool valid() => _isActive() && generation == _captureGeneration;
-    ui.Image? image;
-    RenderView? renderView;
-    PipelineOwner? pipeline;
-    BuildOwner? owner;
-    RenderObjectToWidgetElement<RenderBox>? root;
     try {
       final display = await _serializeWindow(() => _window.getDisplayInfo());
       if (!valid()) return;
@@ -139,33 +147,62 @@ class HudOverlayRenderer {
       );
       final stars = await _renderStars(content.crimeRating, starRatio);
       if (!valid()) return;
-      Future<void> present(Uint8List pixels, int width, int height) =>
-          _serializeWindow(() async {
-            if (!valid()) return;
-            final position = _position();
-            await _window.presentFrame(
-              pixels: pixels,
-              width: width,
-              height: height,
-              x: position.dx,
-              y: position.dy,
-              starsPixels: stars?.pixels,
-              starsWidth: stars?.width ?? 0,
-              starsHeight: stars?.height ?? 0,
-              starsRightInset:
-                  (wantedStarsRightInset * display.devicePixelRatio).round(),
-              starsTopInset: (wantedStarsTopInset * display.devicePixelRatio)
-                  .round(),
-            );
-          });
-      final panels = content.panels();
-      if (panels == null) {
-        await present(Uint8List(4), 1, 1);
-        return;
-      }
+      final main = await _paint(content.panels(), display, 360, _scale());
+      if (!valid()) return;
+      final balance = await _paint(
+        content.balance(),
+        display,
+        overlayBalanceWidth,
+        overlayBalanceScale,
+      );
+      await _serializeWindow(() async {
+        if (!valid()) return;
+        final position = _position();
+        await _window.presentFrame(
+          pixels: main?.pixels ?? Uint8List(4),
+          width: main?.width ?? 1,
+          height: main?.height ?? 1,
+          x: position.dx,
+          y: position.dy,
+          starsPixels: stars?.pixels,
+          starsWidth: stars?.width ?? 0,
+          starsHeight: stars?.height ?? 0,
+          starsRightInset: (wantedStarsRightInset * display.devicePixelRatio)
+              .round(),
+          starsTopInset: (wantedStarsTopInset * display.devicePixelRatio)
+              .round(),
+          balance: balance == null
+              ? null
+              : (
+                  pixels: balance.pixels,
+                  width: balance.width,
+                  height: balance.height,
+                  x: overlayBalanceX,
+                  y: overlayBalanceY,
+                ),
+        );
+      });
+    } catch (error, stack) {
+      debugPrint('Overlay rendering failed: $error\n$stack');
+      if (valid()) _onError('生成 Overlay 画面失败。');
+    }
+  }
+
+  Future<_PanelImage?> _paint(
+    Widget? panel,
+    HudDisplayInfo display,
+    double width,
+    double scale,
+  ) async {
+    if (panel == null) return null;
+    ui.Image? image;
+    PipelineOwner? pipeline;
+    BuildOwner? owner;
+    RenderObjectToWidgetElement<RenderBox>? root;
+    try {
       // Paint synchronously without relying on the hidden host receiving vsync.
       final context = _context();
-      if (!context.mounted) return;
+      if (!context.mounted) return null;
       final view = View.of(context);
       final media = MediaQuery.of(context);
       final direction = Directionality.of(context);
@@ -177,18 +214,18 @@ class HudOverlayRenderer {
             textDirection: direction,
             child: Material(
               type: MaterialType.transparency,
-              child: SizedBox(width: 360, child: panels),
+              child: SizedBox(width: width, child: panel),
             ),
           ),
         ),
       );
       final boundary = RenderRepaintBoundary();
       pipeline = PipelineOwner();
-      renderView = RenderView(
+      final renderView = RenderView(
         view: view,
-        configuration: const ViewConfiguration(
-          logicalConstraints: BoxConstraints(maxWidth: 360, maxHeight: 4096),
-          physicalConstraints: BoxConstraints(maxWidth: 360, maxHeight: 4096),
+        configuration: ViewConfiguration(
+          logicalConstraints: BoxConstraints(maxWidth: width, maxHeight: 4096),
+          physicalConstraints: BoxConstraints(maxWidth: width, maxHeight: 4096),
         ),
         child: boundary,
       );
@@ -204,9 +241,9 @@ class HudOverlayRenderer {
       pipeline.flushCompositingBits();
       pipeline.flushPaint();
       final size = boundary.size;
-      if (size.isEmpty) return;
+      if (size.isEmpty) return null;
       final ratio = math.min(
-        display.devicePixelRatio * _scale(),
+        display.devicePixelRatio * scale,
         math.min(
           math.min(display.width, 4096) / size.width,
           math.min(display.height, 4096) / size.height,
@@ -214,15 +251,12 @@ class HudOverlayRenderer {
       );
       image = await boundary.toImage(pixelRatio: ratio);
       final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      if (bytes == null || !valid()) return;
+      if (bytes == null) return null;
       final pixels = bytes.buffer.asUint8List(
         bytes.offsetInBytes,
         bytes.lengthInBytes,
       );
-      await present(pixels, image.width, image.height);
-    } catch (error, stack) {
-      debugPrint('Overlay rendering failed: $error\n$stack');
-      if (valid()) _onError('生成 Overlay 画面失败。');
+      return (pixels: pixels, width: image.width, height: image.height);
     } finally {
       image?.dispose();
       if (root != null && owner != null) {

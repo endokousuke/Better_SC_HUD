@@ -8,6 +8,8 @@ class HudSettingsCard extends StatelessWidget {
     super.key,
     required this.feet,
     required this.onFeetChanged,
+    required this.pressureKpa,
+    required this.onPressureKpaChanged,
     required this.audioEnabled,
     required this.audioReady,
     required this.onAudioEnabled,
@@ -21,9 +23,13 @@ class HudSettingsCard extends StatelessWidget {
     required this.hotkey,
     required this.combatHotkey,
     required this.scriptHotkey,
+    required this.panelHotkey,
+    required this.scriptEnabled,
+    required this.onScriptEnabled,
     required this.onHotkey,
     required this.onCombatHotkey,
     required this.onScriptHotkey,
+    required this.onPanelHotkey,
     required this.combat,
     required this.onCombatChanged,
     required this.overlayScalePercent,
@@ -35,6 +41,8 @@ class HudSettingsCard extends StatelessWidget {
 
   final bool feet;
   final ValueChanged<bool> onFeetChanged;
+  final bool pressureKpa;
+  final ValueChanged<bool> onPressureKpaChanged;
   final bool audioEnabled;
   final bool audioReady;
   final ValueChanged<bool> onAudioEnabled;
@@ -48,9 +56,13 @@ class HudSettingsCard extends StatelessWidget {
   final int hotkey;
   final int combatHotkey;
   final int scriptHotkey;
+  final int panelHotkey;
+  final bool scriptEnabled;
+  final ValueChanged<bool> onScriptEnabled;
   final ValueChanged<int?> onHotkey;
   final ValueChanged<int?> onCombatHotkey;
   final ValueChanged<int?> onScriptHotkey;
+  final ValueChanged<int?> onPanelHotkey;
   final bool combat;
   final ValueChanged<bool> onCombatChanged;
   final int overlayScalePercent;
@@ -98,6 +110,23 @@ class HudSettingsCard extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                const Text('环境气压单位'),
+                const SizedBox(width: 14),
+                SegmentedButton<bool>(
+                  key: const ValueKey('pressure-unit'),
+                  segments: const [
+                    ButtonSegment(value: false, label: Text('atm')),
+                    ButtonSegment(value: true, label: Text('kPa')),
+                  ],
+                  selected: {pressureKpa},
+                  onSelectionChanged: (value) =>
+                      onPressureKpaChanged(value.first),
+                ),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 const Text('声音提示'),
                 const SizedBox(width: 14),
                 Switch(
@@ -127,20 +156,40 @@ class HudSettingsCard extends StatelessWidget {
             _hotkeyControl('切换快捷键', 'overlay-hotkey', hotkey, onHotkey, {
               combatHotkey,
               scriptHotkey,
+              panelHotkey,
             }),
             _hotkeyControl(
               '战斗模式快捷键',
               'combat-hotkey',
               combatHotkey,
               onCombatHotkey,
-              {hotkey, scriptHotkey},
+              {hotkey, scriptHotkey, panelHotkey},
             ),
             _hotkeyControl(
               '惊喜?',
               'script-hotkey',
               scriptHotkey,
               onScriptHotkey,
-              {hotkey, combatHotkey},
+              {hotkey, combatHotkey, panelHotkey},
+            ),
+            _hotkeyControl(
+              '信息面板切换快捷键',
+              'panel-hotkey',
+              panelHotkey,
+              onPanelHotkey,
+              {hotkey, combatHotkey, scriptHotkey},
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('到账演示'),
+                const SizedBox(width: 14),
+                Switch(
+                  key: const ValueKey('script-enabled'),
+                  value: scriptEnabled,
+                  onChanged: onScriptEnabled,
+                ),
+              ],
             ),
             Row(
               mainAxisSize: MainAxisSize.min,

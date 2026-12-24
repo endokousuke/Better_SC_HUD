@@ -881,6 +881,7 @@ void main() {
     const codec = StandardMethodCodec();
     final ids = <String>[];
     final resumes = <String, int>{};
+    final sources = <String, int>{};
     final volumes = <String, double>{};
     final volumeGate = Completer<void>();
     var blockedVolume = false;
@@ -910,6 +911,7 @@ void main() {
             (_) async => null,
           );
         case 'setSourceUrl':
+          sources[id] = (sources[id] ?? 0) + 1;
           await emit(id, {'event': 'audio.onPrepared', 'value': true});
         case 'resume':
           resumes[id] = (resumes[id] ?? 0) + 1;
@@ -995,9 +997,18 @@ void main() {
       enabled: true,
     );
     await waitFor(() => ids.length == 4 && resumes[ids[3]] == 1);
+    await controller.prepareDeath();
+    final deathId = ids.last;
+    expect(ids.length, 5);
+    expect(resumes[deathId], isNull);
+    expect(sources[deathId], 1);
     controller.playDeath();
-    await waitFor(() => ids.length == 5 && resumes[ids[4]] == 1);
-    expect(volumes[ids.last], 0.7);
+    await waitFor(() => resumes[deathId] == 1);
+    expect(volumes[deathId], 0.7);
+    await emit(deathId, {'event': 'audio.onComplete'});
+    controller.playDeath();
+    await waitFor(() => resumes[deathId] == 2);
+    expect(sources[deathId], 1);
     controller.setVolume(0.15);
     await waitFor(() => ids.every((id) => volumes[id] == 0.15));
   });

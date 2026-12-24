@@ -45,6 +45,21 @@ class Gauge {
   final double? max;
 }
 
+enum ActorLocomotion { unspecified, onFoot, eva, seated }
+
+/// A present ActorEnvironment message. A missing message is represented by null.
+class ActorEnvironment {
+  const ActorEnvironment({
+    required this.breathableAtmosphere,
+    this.externalTemperature,
+    this.ambientRadiationRate,
+  });
+
+  final bool breathableAtmosphere;
+  final double? externalTemperature;
+  final double? ambientRadiationRate;
+}
+
 /// A single snapshot. Missing parent messages are represented by null values.
 class TelemetryFrame {
   const TelemetryFrame({
@@ -52,6 +67,10 @@ class TelemetryFrame {
     this.actorStatePresent = true,
     this.actorDied = false,
     this.atMainMenu = false,
+    this.locomotion = ActorLocomotion.unspecified,
+    this.seatName,
+    this.actorChangedSeat = false,
+    this.environment,
     this.uecBalance,
     int? crimeStat,
     this.health,
@@ -86,6 +105,10 @@ class TelemetryFrame {
   /// A discrete player-character death event reported in this frame.
   final bool actorDied;
   final bool atMainMenu;
+  final ActorLocomotion locomotion;
+  final String? seatName;
+  final bool actorChangedSeat;
+  final ActorEnvironment? environment;
 
   /// Signed int64 balance; null when actor state is absent.
   final BigInt? uecBalance;

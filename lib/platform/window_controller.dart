@@ -41,6 +41,7 @@ class HudWindowController {
   void Function()? _onToggle;
   void Function()? _onCombatToggle;
   void Function()? _onScriptTrigger;
+  void Function()? _onPanelToggle;
   bool _initialized = false;
   bool _busy = false;
 
@@ -51,12 +52,14 @@ class HudWindowController {
     void Function()? onToggle,
     void Function()? onCombatToggle,
     void Function()? onScriptTrigger,
+    void Function()? onPanelToggle,
   }) async {
     if (_busy) throw StateError('A window controller operation is in progress');
     if (_initialized) {
       _onToggle = onToggle;
       _onCombatToggle = onCombatToggle;
       _onScriptTrigger = onScriptTrigger;
+      _onPanelToggle = onPanelToggle;
       return;
     }
     if (_owner != null && _owner != this) {
@@ -67,6 +70,7 @@ class HudWindowController {
     _onToggle = onToggle;
     _onCombatToggle = onCombatToggle;
     _onScriptTrigger = onScriptTrigger;
+    _onPanelToggle = onPanelToggle;
     _channel.setMethodCallHandler(_handleEvent);
     try {
       await _channel.invokeMethod<void>('initialize');
@@ -77,6 +81,7 @@ class HudWindowController {
       _onToggle = null;
       _onCombatToggle = null;
       _onScriptTrigger = null;
+      _onPanelToggle = null;
       rethrow;
     } finally {
       _busy = false;
@@ -92,23 +97,25 @@ class HudWindowController {
   /// script keys. The key is passed on and is not persisted here.
   Future<void> setHotkey(int virtualKey) => _invoke('setHotkey', virtualKey);
 
-  /// Atomically configure three distinct F1–F12 keys. [scriptKey] defaults
-  /// to F7, including when called with the original two-argument API.
+  /// Atomically configure the distinct F1–F12 keys. The HUD supplies [panelKey]
+  /// for its panel toggle. Older callers can omit it.
   Future<void> setHotkeys(
     int overlayKey,
     int combatKey, {
     int scriptKey = 0x76,
-  }) => _invokeHotkeys(overlayKey, combatKey, scriptKey);
+    int? panelKey,
+  }) => _invokeHotkeys(overlayKey, combatKey, scriptKey, panelKey);
 
   Future<void> _invokeHotkeys(
     int overlayKey,
     int combatKey,
     int scriptKey,
+    int? panelKey,
   ) async {
     if (!_initialized || _busy) {
       throw StateError('Window controller is not initialized or is busy');
     }
-    final keys = [overlayKey, combatKey, scriptKey];
+    final keys = [overlayKey, combatKey, scriptKey, ?panelKey];
     if (keys.any((key) => key < 0x70 || key > 0x7b) ||
         keys.toSet().length != keys.length) {
       throw PlatformException(
@@ -120,6 +127,7 @@ class HudWindowController {
       'overlay': overlayKey,
       'combat': combatKey,
       'script': scriptKey,
+      'panel': ?panelKey,
     });
   }
 
@@ -164,6 +172,7 @@ class HudWindowController {
     int starsHeight = 0,
     int starsRightInset = 0,
     int starsTopInset = 0,
+    ({Uint8List pixels, int width, int height, double x, double y})? balance,
   }) {
     if (width <= 0 ||
         height <= 0 ||
@@ -189,6 +198,20 @@ class HudWindowController {
                   starsPixels.length != starsWidth * starsHeight * 4)) {
       throw ArgumentError('Invalid HUD frame or normalized position');
     }
+    if (balance != null &&
+        (balance.width <= 0 ||
+            balance.height <= 0 ||
+            balance.width > 4096 ||
+            balance.height > 4096 ||
+            balance.pixels.length != balance.width * balance.height * 4 ||
+            !balance.x.isFinite ||
+            !balance.y.isFinite ||
+            balance.x < 0 ||
+            balance.x > 1 ||
+            balance.y < 0 ||
+            balance.y > 1)) {
+      throw ArgumentError('Invalid balance frame or normalized position');
+    }
     return _invoke('presentFrame', {
       'pixels': pixels,
       'width': width,
@@ -202,6 +225,14 @@ class HudWindowController {
         'starsRightInset': starsRightInset,
         'starsTopInset': starsTopInset,
       },
+      if (balance != null)
+        'balance': {
+          'pixels': balance.pixels,
+          'width': balance.width,
+          'height': balance.height,
+          'x': balance.x,
+          'y': balance.y,
+        },
     });
   }
 
@@ -229,6 +260,7 @@ class HudWindowController {
       _onToggle = null;
       _onCombatToggle = null;
       _onScriptTrigger = null;
+      _onPanelToggle = null;
       _channel.setMethodCallHandler(null);
       _owner = null;
     } finally {
@@ -244,6 +276,8 @@ class HudWindowController {
         _onCombatToggle?.call();
       case 'onScriptTrigger':
         _onScriptTrigger?.call();
+      case 'onPanelToggle':
+        _onPanelToggle?.call();
       case 'onStatus':
         onStatus?.call(call.arguments as String);
       case 'onError':

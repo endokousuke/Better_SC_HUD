@@ -82,6 +82,12 @@ Flutter 将透明 HUD 离屏绘制后提交给原生窗口，位置设置用于�
 
 本项目为非官方工具。使用时请遵守 [Star Citizen 开发者条款](https://github.com/cig-oss/starcitizen-sdk/blob/sc-5.0.4/LICENSE)和游戏规则；本工具不自动执行游戏操作。
 
+## 开源许可证
+
+本项目有权授权的原创代码采用 GNU 通用公共许可证第 3 版（`GPL-3.0-only`）。分发受 GPL 覆盖的程序时，请按许可证条款保留许可声明并提供对应源码。 [许可证全文](LICENSE)
+
+第三方代码、音频和图像素材各自适用原有许可。CIG SDK 和遥测接口的使用遵循其开发者条款。 [第三方到账语音说明](asset/audio/receipt/INTEGRATION.md) · [遥测协议与许可说明](lib/telemetry/PROTOCOL.md)
+
 ## 项目架构
 
 项目分为 Flutter 界面和业务层、遥测数据层、Windows 平台层及测试层。数据和窗口控制分别通过以下路径流转：

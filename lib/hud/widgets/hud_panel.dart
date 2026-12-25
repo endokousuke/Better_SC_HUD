@@ -5,14 +5,6 @@ import '../state/stopping_tracker.dart';
 
 import 'hud_theme.dart';
 
-List<String> _location(HudData data) {
-  return data.location?.hierarchy
-          .map((entry) => entry.name)
-          .whereType<String>()
-          .toList() ??
-      const [];
-}
-
 class HudPanel extends StatelessWidget {
   const HudPanel({
     super.key,
@@ -40,7 +32,7 @@ class HudPanel extends StatelessWidget {
         ? (frame.role == 1 ? 'PILOT' : 'CREW')
         : null;
     final hasAltitude = frame.hasValidAltitude;
-    final location = _location(frame);
+    final location = frame.location?.displayHierarchy ?? const <String>[];
     final stopping = combat || frame.quantumTraveling ? null : stoppingEstimate;
     final stoppingMetrics = stopping == null
         ? const <({String label, String value, String unit, IconData icon})>[]
@@ -199,10 +191,11 @@ class HudPanel extends StatelessWidget {
               Expanded(
                 child: Text(
                   frame.quantumTraveling ? '量子航行' : '飞行仪表',
-                  style: _overlayHeading,
+                  style: flightOverlayHeading,
                 ),
               ),
-              if (roleLabel != null) Text(roleLabel, style: _overlayHeading),
+              if (roleLabel != null)
+                Text(roleLabel, style: flightOverlayHeading),
             ],
           ),
           const SizedBox(height: 5),
@@ -216,7 +209,7 @@ class HudPanel extends StatelessWidget {
                 children: [
                   SizedBox(
                     width: 101.2,
-                    child: Text(metric.label, style: _overlayLabel),
+                    child: Text(metric.label, style: flightOverlayLabel),
                   ),
                   Expanded(
                     child: Text(
@@ -226,8 +219,8 @@ class HudPanel extends StatelessWidget {
                           : null,
                       textAlign: TextAlign.right,
                       style: metric.warning
-                          ? _overlayValue.copyWith(color: hudRed)
-                          : _overlayValue,
+                          ? flightOverlayValue.copyWith(color: hudRed)
+                          : flightOverlayValue,
                     ),
                   ),
                 ],
@@ -242,10 +235,12 @@ class HudPanel extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 3),
                 child: Row(
                   children: [
-                    Expanded(child: Text(metric.label, style: _overlayLabel)),
+                    Expanded(
+                      child: Text(metric.label, style: flightOverlayLabel),
+                    ),
                     Text(
                       '${metric.value} ${metric.unit}',
-                      style: _overlayValue,
+                      style: flightOverlayValue,
                     ),
                   ],
                 ),
@@ -334,24 +329,6 @@ class HudPanel extends StatelessWidget {
     );
   }
 }
-
-const _overlayHeading = TextStyle(
-  color: hudGreen,
-  fontSize: 14.3,
-  fontWeight: FontWeight.w500,
-  letterSpacing: 1,
-);
-const _overlayLabel = TextStyle(
-  color: hudGreen,
-  fontSize: 14.3,
-  fontWeight: FontWeight.w700,
-);
-const _overlayValue = TextStyle(
-  color: hudGreen,
-  fontSize: 16.5,
-  fontWeight: FontWeight.w700,
-  fontFamily: 'monospace',
-);
 
 class _Metric extends StatelessWidget {
   const _Metric({

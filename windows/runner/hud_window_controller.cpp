@@ -16,16 +16,19 @@ constexpr UINT kToggleMessage = WM_APP + 37;
 constexpr UINT kCombatToggleMessage = WM_APP + 38;
 constexpr UINT kScriptTriggerMessage = WM_APP + 39;
 constexpr UINT kPanelToggleMessage = WM_APP + 40;
+constexpr UINT kMiningToggleMessage = WM_APP + 41;
 constexpr UINT_PTR kTimerId = 0x5343;
 constexpr UINT kRefreshMs = 500;
 constexpr wchar_t kOverlayClass[] = L"ScBetterHudOverlay";
 
-bool ValidHotkeys(int overlay, int combat, int script, int panel) {
+bool ValidHotkeys(int overlay, int combat, int script, int panel, int mining) {
   auto valid = [](int key) { return key >= VK_F1 && key <= VK_F12; };
   return valid(overlay) && valid(combat) && valid(script) &&
          overlay != combat && overlay != script && combat != script &&
          (panel == 0 || (valid(panel) && panel != overlay &&
-                         panel != combat && panel != script));
+                         panel != combat && panel != script)) &&
+         (mining == 0 || (valid(mining) && mining != overlay &&
+                          mining != combat && mining != script && mining != panel));
 }
 
 LRESULT CALLBACK OverlayProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -118,7 +121,8 @@ HudWindowController::HudWindowController(HWND window,
           const auto* arg = call.arguments();
           const auto* value = arg ? std::get_if<int32_t>(arg) : nullptr;
           if (!hook_) return result->Error("not_initialized", "Call initialize first");
-          if (!value || !ValidHotkeys(*value, combat_hotkey_, script_hotkey_, panel_hotkey_)) {
+          if (!value || !ValidHotkeys(*value, combat_hotkey_, script_hotkey_,
+                                     panel_hotkey_, mining_hotkey_)) {
             return result->Error("invalid_hotkey", "Keys must be distinct F1 through F12");
           }
           hotkey_ = *value;
@@ -132,24 +136,29 @@ HudWindowController::HudWindowController(HWND window,
           auto combat = map->find(flutter::EncodableValue("combat"));
           auto script = map->find(flutter::EncodableValue("script"));
           auto panel = map->find(flutter::EncodableValue("panel"));
+          auto mining = map->find(flutter::EncodableValue("mining"));
           const auto* a = overlay == map->end() ? nullptr : std::get_if<int32_t>(&overlay->second);
           const auto* b = combat == map->end() ? nullptr : std::get_if<int32_t>(&combat->second);
           const int32_t default_script = VK_F7;
           const auto* c = script == map->end() ? &default_script : std::get_if<int32_t>(&script->second);
           const int32_t no_panel = 0;
           const auto* d = panel == map->end() ? &no_panel : std::get_if<int32_t>(&panel->second);
-          if (!a || !b || !c || !d || (panel != map->end() && *d == 0) ||
-              !ValidHotkeys(*a, *b, *c, *d)) {
+          const auto* e = mining == map->end() ? &no_panel : std::get_if<int32_t>(&mining->second);
+          if (!a || !b || !c || !d || !e || (panel != map->end() && *d == 0) ||
+              (mining != map->end() && *e == 0) ||
+              !ValidHotkeys(*a, *b, *c, *d, *e)) {
             return result->Error("invalid_hotkey", "Keys must be distinct F1 through F12");
           }
           hotkey_ = *a;
           combat_hotkey_ = *b;
           script_hotkey_ = *c;
           panel_hotkey_ = *d;
+          mining_hotkey_ = *e;
           key_down_ = (GetAsyncKeyState(hotkey_) & 0x8000) != 0;
           combat_key_down_ = (GetAsyncKeyState(combat_hotkey_) & 0x8000) != 0;
           script_key_down_ = (GetAsyncKeyState(script_hotkey_) & 0x8000) != 0;
           panel_key_down_ = panel_hotkey_ != 0 && (GetAsyncKeyState(panel_hotkey_) & 0x8000) != 0;
+          mining_key_down_ = mining_hotkey_ != 0 && (GetAsyncKeyState(mining_hotkey_) & 0x8000) != 0;
         } else if (call.method_name() == "dispose") {
           if (!Dispose(&error)) return result->Error("dispose_failed", error);
         } else {
@@ -180,6 +189,7 @@ bool HudWindowController::Initialize(std::string* error) {
   combat_key_down_ = (GetAsyncKeyState(combat_hotkey_) & 0x8000) != 0;
   script_key_down_ = (GetAsyncKeyState(script_hotkey_) & 0x8000) != 0;
   panel_key_down_ = panel_hotkey_ != 0 && (GetAsyncKeyState(panel_hotkey_) & 0x8000) != 0;
+  mining_key_down_ = mining_hotkey_ != 0 && (GetAsyncKeyState(mining_hotkey_) & 0x8000) != 0;
   ++hook_generation_;
   hook_owner_ = this;
   hook_ = SetWindowsHookExW(WH_KEYBOARD_LL, KeyboardProc,
@@ -210,16 +220,20 @@ LRESULT CALLBACK HudWindowController::KeyboardProc(int code, WPARAM wparam,
     const bool script_key = key->vkCode == static_cast<DWORD>(self->script_hotkey_);
     const bool panel_key = self->panel_hotkey_ != 0 &&
         key->vkCode == static_cast<DWORD>(self->panel_hotkey_);
-    if (overlay_key || combat_key || script_key || panel_key) {
+    const bool mining_key = self->mining_hotkey_ != 0 &&
+        key->vkCode == static_cast<DWORD>(self->mining_hotkey_);
+    if (overlay_key || combat_key || script_key || panel_key || mining_key) {
       bool& down = overlay_key ? self->key_down_ :
                    combat_key ? self->combat_key_down_ :
-                   script_key ? self->script_key_down_ : self->panel_key_down_;
+                   script_key ? self->script_key_down_ :
+                   panel_key ? self->panel_key_down_ : self->mining_key_down_;
       if (UpdateHotkeyState(wparam, &down)) {
         const UINT message = overlay_key ? kToggleMessage :
                              combat_key ? kCombatToggleMessage :
-                             script_key ? kScriptTriggerMessage : kPanelToggleMessage;
+                             script_key ? kScriptTriggerMessage :
+                             panel_key ? kPanelToggleMessage : kMiningToggleMessage;
         if (!PostMessage(self->window_, message,
-                         (script_key || panel_key) ? self->hook_generation_ : 0, 0)) {
+                         (script_key || panel_key || mining_key) ? self->hook_generation_ : 0, 0)) {
           self->post_error_ = GetLastError();
           if (self->post_error_ == ERROR_SUCCESS) self->post_error_ = ERROR_GEN_FAILURE;
         }
@@ -287,9 +301,8 @@ bool HudWindowController::RestoreWindow(std::string* error) {
   stars_pixels_.clear();
   stars_width_ = 0;
   stars_height_ = 0;
-  balance_pixels_.clear();
-  balance_width_ = 0;
-  balance_height_ = 0;
+  balance_ = {};
+  warnings_ = {};
   frame_width_ = 0;
   frame_height_ = 0;
   if (!saved_) {
@@ -391,6 +404,31 @@ bool HudWindowController::RefreshOverlay(std::string* error) {
     return true;
   }
 
+bool HudWindowController::ReadOverlayLayer(
+    const flutter::EncodableValue* value, OverlayLayer* layer) {
+  if (!value) return true;
+  const auto* map = std::get_if<flutter::EncodableMap>(value);
+  if (!map) return false;
+  auto field = [map](const char* key) -> const flutter::EncodableValue* {
+    auto it = map->find(flutter::EncodableValue(key));
+    return it == map->end() ? nullptr : &it->second;
+  };
+  const auto* pixels = std::get_if<std::vector<uint8_t>>(field("pixels"));
+  const auto* width = std::get_if<int32_t>(field("width"));
+  const auto* height = std::get_if<int32_t>(field("height"));
+  const auto* x = std::get_if<double>(field("x"));
+  const auto* y = std::get_if<double>(field("y"));
+  if (!pixels || !width || !height || !x || !y ||
+      *width <= 0 || *height <= 0 || *width > 4096 || *height > 4096 ||
+      pixels->size() != static_cast<size_t>(*width) * *height * 4 ||
+      !std::isfinite(*x) || !std::isfinite(*y) ||
+      *x < 0 || *x > 1 || *y < 0 || *y > 1) {
+    return false;
+  }
+  *layer = {*pixels, *width, *height, *x, *y};
+  return true;
+}
+
   bool HudWindowController::PresentFrame(const flutter::EncodableValue* value, std::string* error) {
     const auto* map = value ? std::get_if<flutter::EncodableMap>(value) : nullptr;
     if (!map) { *error = "Expected a frame map"; return false; }
@@ -426,38 +464,11 @@ bool HudWindowController::RefreshOverlay(std::string* error) {
       *error = "Invalid wanted stars frame";
       return false;
     }
-    const auto* balance_value = get("balance");
-    const std::vector<uint8_t>* balance_pixels = nullptr;
-    const int32_t* balance_width = nullptr;
-    const int32_t* balance_height = nullptr;
-    const double* balance_x = nullptr;
-    const double* balance_y = nullptr;
-    if (balance_value) {
-      const auto* balance = std::get_if<flutter::EncodableMap>(balance_value);
-      if (!balance) {
-        *error = "Expected a balance frame map";
-        return false;
-      }
-      auto field = [balance](const char* key) -> const flutter::EncodableValue* {
-        auto it = balance->find(flutter::EncodableValue(key));
-        return it == balance->end() ? nullptr : &it->second;
-      };
-      balance_pixels = std::get_if<std::vector<uint8_t>>(field("pixels"));
-      balance_width = std::get_if<int32_t>(field("width"));
-      balance_height = std::get_if<int32_t>(field("height"));
-      balance_x = std::get_if<double>(field("x"));
-      balance_y = std::get_if<double>(field("y"));
-      if (!balance_pixels || !balance_width || !balance_height ||
-          !balance_x || !balance_y || *balance_width <= 0 ||
-          *balance_height <= 0 || *balance_width > 4096 ||
-          *balance_height > 4096 ||
-          balance_pixels->size() !=
-              static_cast<size_t>(*balance_width) * *balance_height * 4 ||
-          !std::isfinite(*balance_x) || !std::isfinite(*balance_y) ||
-          *balance_x < 0 || *balance_x > 1 || *balance_y < 0 || *balance_y > 1) {
-        *error = "Invalid balance frame or normalized position";
-        return false;
-      }
+    OverlayLayer balance, warnings;
+    if (!ReadOverlayLayer(get("balance"), &balance) ||
+        !ReadOverlayLayer(get("warnings"), &warnings)) {
+      *error = "Invalid overlay layer or normalized position";
+      return false;
     }
     pixels_ = *p;
     frame_width_ = *w;
@@ -469,11 +480,8 @@ bool HudWindowController::RefreshOverlay(std::string* error) {
     stars_height_ = sp ? *sh : 0;
     stars_right_inset_ = sp ? *sr : 0;
     stars_top_inset_ = sp ? *st : 0;
-    balance_pixels_ = balance_pixels ? *balance_pixels : std::vector<uint8_t>{};
-    balance_width_ = balance_width ? *balance_width : 0;
-    balance_height_ = balance_height ? *balance_height : 0;
-    balance_x_ = balance_x ? *balance_x : 0;
-    balance_y_ = balance_y ? *balance_y : 0;
+    balance_ = std::move(balance);
+    warnings_ = std::move(warnings);
     if (overlay_ && bounds_valid_) return DrawFrame(overlay_bounds_, error);
     return true;
   }
@@ -530,9 +538,13 @@ bool HudWindowController::RefreshOverlay(std::string* error) {
         }
       }
     };
-    composite(balance_pixels_, balance_width_, balance_height_,
-              static_cast<int>(std::round(std::max(0, width - balance_width_) * balance_x_)),
-              static_cast<int>(std::round(std::max(0, height - balance_height_) * balance_y_)));
+    for (const auto* layer : {&balance_, &warnings_}) {
+      const int left = static_cast<int>(
+          std::round(std::max(0, width - layer->width) * layer->x));
+      const int top = static_cast<int>(
+          std::round(std::max(0, height - layer->height) * layer->y));
+      composite(layer->pixels, layer->width, layer->height, left, top);
+    }
     composite(stars_pixels_, stars_width_, stars_height_,
               std::max(0, width - stars_width_ - stars_right_inset_), stars_top_inset_);
     POINT target{bounds.left, bounds.top}, source{0, 0};
@@ -588,6 +600,10 @@ std::optional<LRESULT> HudWindowController::HandleMessage(UINT message,
   }
   if (message == kPanelToggleMessage) {
     if (hook_ && wparam == hook_generation_) SendEvent("onPanelToggle", "");
+    return 0;
+  }
+  if (message == kMiningToggleMessage) {
+    if (hook_ && wparam == hook_generation_) SendEvent("onMiningToggle", "");
     return 0;
   }
   if (overlay_ && message == WM_MOUSEACTIVATE) return MA_NOACTIVATE;

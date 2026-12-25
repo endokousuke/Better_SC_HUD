@@ -45,6 +45,7 @@ class HudData {
     this.ifcsCoupled,
     this.landingGearState,
     this.missileWarningState,
+    this.vehicleWarnings = const {},
     this.quantumTraveling = false,
     this.destination,
     this.quantumEtaSeconds,
@@ -67,6 +68,13 @@ class HudData {
     ifcsCoupled: frame.ifcsCoupled,
     landingGearState: frame.landingGearState,
     missileWarningState: frame.missileWarningState,
+    vehicleWarnings:
+        frame.actorStatePresent &&
+            !frame.atMainMenu &&
+            frame.locomotion != ActorLocomotion.onFoot &&
+            frame.locomotion != ActorLocomotion.eva
+        ? frame.vehicleWarnings
+        : const {},
     quantumTraveling: frame.quantumTraveling,
     destination: frame.destination,
     quantumEtaSeconds: frame.quantumEtaSeconds,
@@ -89,6 +97,7 @@ class HudData {
   final bool? ifcsCoupled;
   final int? landingGearState;
   final int? missileWarningState;
+  final Map<VehicleAnnunciator, AnnunciatorSeverity> vehicleWarnings;
   final bool quantumTraveling;
   final String? destination;
   final double? quantumEtaSeconds;

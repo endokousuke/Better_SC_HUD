@@ -45,6 +45,7 @@ void main() {
     var combatToggles = 0;
     var scriptTriggers = 0;
     var panelToggles = 0;
+    var miningToggles = 0;
     final statuses = <String>[];
     final errors = <PlatformException>[];
     final controller = HudWindowController(
@@ -56,9 +57,10 @@ void main() {
       onCombatToggle: () => combatToggles++,
       onScriptTrigger: () => scriptTriggers++,
       onPanelToggle: () => panelToggles++,
+      onMiningToggle: () => miningToggles++,
     );
     await controller.setHotkey(0x7b);
-    await controller.setHotkeys(0x74, 0x75);
+    await controller.setHotkeys(0x74, 0x75, miningKey: 0x78);
     await controller.setOverlay(true);
     Future<void> event(String name, String data) async {
       await messenger.handlePlatformMessage(
@@ -72,12 +74,14 @@ void main() {
     await event('onCombatToggle', '');
     await event('onScriptTrigger', '');
     await event('onPanelToggle', '');
+    await event('onMiningToggle', '');
     await event('onStatus', 'game_not_focused');
     await event('onError', 'position failed');
     expect(toggles, 1);
     expect(combatToggles, 1);
     expect(scriptTriggers, 1);
     expect(panelToggles, 1);
+    expect(miningToggles, 1);
     expect(statuses, ['game_not_focused']);
     expect(errors.single.message, 'position failed');
     expect(calls.map((c) => c.method), [
@@ -91,6 +95,7 @@ void main() {
       'overlay': 0x74,
       'combat': 0x75,
       'script': 0x76,
+      'mining': 0x78,
     });
     expect(calls[3].arguments, true);
     await controller.dispose();

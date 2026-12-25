@@ -47,6 +47,8 @@ class HudWindowController {
   bool script_key_down_ = false;
   int panel_hotkey_ = 0;
   bool panel_key_down_ = false;
+  int mining_hotkey_ = 0;
+  bool mining_key_down_ = false;
   UINT_PTR hook_generation_ = 0;
   DWORD post_error_ = ERROR_SUCCESS;
   bool overlay_ = false;
@@ -60,11 +62,17 @@ class HudWindowController {
   int stars_height_ = 0;
   int stars_right_inset_ = 0;
   int stars_top_inset_ = 0;
-  std::vector<uint8_t> balance_pixels_;
-  int balance_width_ = 0;
-  int balance_height_ = 0;
-  double balance_x_ = 0;
-  double balance_y_ = 0;
+  struct OverlayLayer {
+    std::vector<uint8_t> pixels;
+    int width = 0;
+    int height = 0;
+    double x = 0;
+    double y = 0;
+  };
+  static bool ReadOverlayLayer(const flutter::EncodableValue* value,
+                               OverlayLayer* layer);
+  OverlayLayer balance_;
+  OverlayLayer warnings_;
   int frame_width_ = 0;
   int frame_height_ = 0;
   double frame_x_ = 1.0;

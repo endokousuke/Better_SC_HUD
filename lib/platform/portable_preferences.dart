@@ -31,10 +31,12 @@ class PortablePreferences extends SharedPreferencesAsync {
     'audio_receipt_enabled': true,
     'altitude_feet': false,
     'pressure_kpa': false,
+    'mining_enabled': false,
     'hotkey': 116,
     'script_hotkey': 118,
     'script_enabled': true,
     'panel_hotkey': 119,
+    'mining_hotkey': 120,
     'crime_override': 0,
     'hud_position_x': 1.0,
     'hud_position_y': 0.5,
@@ -116,6 +118,14 @@ class PortablePreferences extends SharedPreferencesAsync {
   }
 
   @override
+  Future<List<String>?> getStringList(String key) async {
+    final value = (await _loaded)[key];
+    return value is List && value.every((item) => item is String)
+        ? List<String>.from(value)
+        : null;
+  }
+
+  @override
   Future<void> setBool(String key, bool value) => _set(key, value);
 
   @override
@@ -123,4 +133,8 @@ class PortablePreferences extends SharedPreferencesAsync {
 
   @override
   Future<void> setDouble(String key, double value) => _set(key, value);
+
+  @override
+  Future<void> setStringList(String key, List<String> value) =>
+      _set(key, List<String>.of(value));
 }

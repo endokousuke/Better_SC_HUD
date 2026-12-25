@@ -83,6 +83,7 @@ TelemetryLocation? _location(UnknownFieldSet? actor) {
   final location = _message(actor, 6);
   if (location == null) return null;
   final entries = location.getField(1)?.lengthDelimited ?? [];
+  final jurisdiction = _message(location, 2);
   return TelemetryLocation(
     hierarchy: List.unmodifiable(
       entries.map((bytes) {
@@ -93,6 +94,12 @@ TelemetryLocation? _location(UnknownFieldSet? actor) {
         );
       }),
     ),
+    jurisdiction: jurisdiction == null
+        ? null
+        : TelemetryLocationName(
+            id: _string(jurisdiction, 1),
+            displayName: _string(jurisdiction, 2),
+          ),
   );
 }
 
@@ -121,6 +128,11 @@ DecodedTelemetry decodeTelemetry(List<int> bytes) {
   final instruments = _message(flight, 3);
   final coupled = _message(_message(flight, 2), 1);
   final annunciators = _message(vehicle, 7);
+  final annunciatorStates = {
+    if (annunciators != null)
+      for (final indicator in VehicleAnnunciator.values)
+        indicator: _enum(annunciators, indicator.field),
+  };
   final quantum = _message(vehicle, 13);
   final traveling = _enum(quantum, 1) == 4;
   final target = traveling ? _message(quantum, 4) : null;
@@ -172,6 +184,13 @@ DecodedTelemetry decodeTelemetry(List<int> bytes) {
       missileWarningState: annunciators == null
           ? null
           : _enum(annunciators, 10),
+      vehicleWarnings: Map.unmodifiable({
+        for (final MapEntry(:key, :value) in annunciatorStates.entries)
+          if (value >= 3 && value <= 6)
+            key: value <= 4
+                ? AnnunciatorSeverity.minor
+                : AnnunciatorSeverity.major,
+      }),
       quantumTraveling: traveling,
       destination: TelemetryLocationName(
         id: _string(target, 1),

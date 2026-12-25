@@ -10,6 +10,9 @@ import '../telemetry/passphrase_store.dart';
 import '../telemetry/telemetry_service.dart';
 import 'audio/alert_audio.dart';
 import 'audio/receipt_audio.dart';
+import 'mining/mining_endpoints.dart';
+import 'mining/overlay_mining_state.dart';
+import 'mining/wiki_mining_api.dart';
 import 'overlay/hud_overlay_renderer.dart';
 import 'state/hud_balance_state.dart';
 import 'state/hud_data.dart';
@@ -19,7 +22,11 @@ import 'widgets/hud_panel.dart';
 import 'widgets/hud_settings_card.dart';
 import 'widgets/hud_theme.dart';
 import 'widgets/hud_window_components.dart';
+import 'widgets/mining_endpoint_dialog.dart';
+import 'widgets/mining_panel.dart';
+import 'widgets/overlay_mining_panel.dart';
 import 'widgets/personal_panel.dart';
+import 'widgets/vehicle_warning_strip.dart';
 import 'widgets/wanted_stars.dart';
 
 class HudApp extends StatelessWidget {
@@ -92,6 +99,10 @@ class _HudScreenState extends State<HudScreen> {
   late final ReceiptAudioController _receipts;
   late final PassphraseStore _passphraseStore;
   final _passphrase = TextEditingController();
+  WikiMiningApi? _miningApi;
+  final _overlayMining = OverlayMiningState();
+  WikiMiningApi get _activeMiningApi =>
+      _miningApi ??= WikiMiningApi(endpoints: _miningEndpoints);
   String? _attemptedPassphrase;
   bool _passphraseEdited = false;
   int _connectionGeneration = 0;
@@ -105,6 +116,11 @@ class _HudScreenState extends State<HudScreen> {
   bool _feet = false;
   bool _pressureKpa = false;
   bool _pressureUnitEdited = false;
+  bool _miningEnabled = false;
+  bool _miningSettingEdited = false;
+  Future<void> _miningSettingSave = Future.value();
+  MiningEndpoints _miningEndpoints = MiningEndpoints.defaults;
+  bool _miningEndpointsEdited = false;
   Future<void> _pressureUnitSave = Future.value();
   int _overlayScalePercent = 100;
   bool _overlayScaleEdited = false;
@@ -131,6 +147,7 @@ class _HudScreenState extends State<HudScreen> {
   int _combatHotkey = 0x75; // Windows VK_F6.
   int _scriptHotkey = 0x76; // Windows VK_F7.
   int _panelHotkey = 0x77; // Windows VK_F8.
+  int _miningHotkey = 0x78; // Windows VK_F9.
   bool _scriptEnabled = true;
   bool _scriptSettingEdited = false;
   Future<void> _scriptSettingSave = Future.value();
@@ -151,6 +168,7 @@ class _HudScreenState extends State<HudScreen> {
   Timer? _vitalsTimer;
   late final HudBalanceState _balanceState;
   int? _lastCrimeRating;
+  bool _hadVehicleWarnings = false;
   int _crimeOverride = 0; // 0 means actual telemetry.
   bool _crimeOverrideEdited = false;
   Future<void> _crimeOverrideSave = Future.value();
@@ -209,6 +227,8 @@ class _HudScreenState extends State<HudScreen> {
       },
     );
     _lastActorContext = _actorContext;
+    _overlayMining.addListener(_onOverlayMiningUpdated);
+    _hadVehicleWarnings = _currentData?.vehicleWarnings.isNotEmpty == true;
     _telemetry.addListener(_onTelemetry);
     _updatePersonalTelemetry();
     unawaited(_loadPassphrase());
@@ -339,6 +359,10 @@ class _HudScreenState extends State<HudScreen> {
       });
     }
     final data = _currentData;
+    if (_overlay && _overlayMining.method != null) {
+      _overlayMining.update(data?.location, () => _activeMiningApi);
+    }
+    final hasVehicleWarnings = data?.vehicleWarnings.isNotEmpty == true;
     final hadBalanceChange = _balanceState.change != null;
     _updateAlerts();
     if (_deathAudioEnabled &&
@@ -364,12 +388,14 @@ class _HudScreenState extends State<HudScreen> {
     }
     if (_overlay &&
         (actorContextChanged ||
+            (_hadVehicleWarnings && !hasVehicleWarnings) ||
             (hadStoppingEstimate && _stoppingTracker.estimate == null) ||
             (hadBalanceChange && _balanceState.change == null))) {
       _overlayRenderer.invalidate();
       _overlayRenderer.clear();
     }
     _lastActorContext = actorContext;
+    _hadVehicleWarnings = hasVehicleWarnings;
     setState(() {});
     if (_overlay && _hasOverlayContent(data)) _overlayRenderer.requestCapture();
   }
@@ -421,8 +447,10 @@ class _HudScreenState extends State<HudScreen> {
   bool _hasOverlayContent(HudData? data) =>
       data != null &&
       ((_crimeRating ?? 0) > 0 ||
+          _overlayMining.method != null ||
           _showFlight(data) ||
           _showPersonal(data) ||
+          data.vehicleWarnings.isNotEmpty ||
           _balanceState.change != null);
 
   bool _showPersonal(HudData data) =>
@@ -435,8 +463,28 @@ class _HudScreenState extends State<HudScreen> {
   void _togglePanel() {
     final data = _currentData;
     if (!mounted || data == null || _actorContext == null) return;
-    setState(() => _showPersonalOverride = !_showPersonal(data));
+    if (_overlayMining.method != null) {
+      setState(_overlayMining.clear);
+    } else {
+      setState(() => _showPersonalOverride = !_showPersonal(data));
+    }
     _refreshOverlay();
+  }
+
+  void _cycleOverlayMining() {
+    final data = _currentData;
+    if (!mounted || !_overlay || _windowBusy || data == null) return;
+    setState(() {
+      _overlayMining.cycle();
+      _overlayMining.update(data.location, () => _activeMiningApi);
+    });
+    _refreshOverlay();
+  }
+
+  void _onOverlayMiningUpdated() {
+    if (!mounted || !_overlay) return;
+    setState(() {});
+    _overlayRenderer.requestCapture();
   }
 
   void _refreshOverlay() {
@@ -551,32 +599,43 @@ class _HudScreenState extends State<HudScreen> {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      if (_showFlight(data))
-        HudPanel(
-          data: data,
-          feet: _feet,
-          overlay: true,
-          combat: _combat,
-          showForAnyRole: true,
-          stoppingEstimate: _stoppingTracker.estimate,
-        ),
-      if (_showPersonal(data))
-        PersonalPanel(
-          hunger: _hunger.reading,
-          thirst: _thirst.reading,
-          environment: data.personalEnvironment,
-          pressureKpa: _pressureKpa,
-          overlay: true,
-        ),
+      if (_overlayMining.method case final method?)
+        OverlayMiningPanel(
+          method: method,
+          location: data.location?.displayHierarchy.join(' / ') ?? '',
+          minerals: _overlayMining.minerals,
+          status: _overlayMining.status,
+        )
+      else ...[
+        if (_showFlight(data))
+          HudPanel(
+            data: data,
+            feet: _feet,
+            overlay: true,
+            combat: _combat,
+            showForAnyRole: true,
+            stoppingEstimate: _stoppingTracker.estimate,
+          ),
+        if (_showPersonal(data))
+          PersonalPanel(
+            hunger: _hunger.reading,
+            thirst: _thirst.reading,
+            environment: data.personalEnvironment,
+            pressureKpa: _pressureKpa,
+            overlay: true,
+          ),
+      ],
     ],
   );
 
   OverlayContent? _overlayContent() {
     final data = _currentData;
     if (data == null || !_hasOverlayContent(data)) return null;
+    final warnings = data.vehicleWarnings;
     return (
       panels: () {
         final showPanels =
+            _overlayMining.method != null ||
             _showFlight(data) ||
             (_showPersonal(data) &&
                 PersonalPanel.hasOverlayContent(
@@ -588,6 +647,8 @@ class _HudScreenState extends State<HudScreen> {
       },
       balance: () =>
           _balanceState.change == null ? null : _balancePanel(overlay: true),
+      warnings: () =>
+          warnings.isEmpty ? null : VehicleWarningStrip(warnings: warnings),
       crimeRating: _crimeRating ?? 0,
     );
   }
@@ -596,19 +657,31 @@ class _HudScreenState extends State<HudScreen> {
     try {
       final feet = await _preferences.getBool('altitude_feet');
       final pressureKpa = await _preferences.getBool('pressure_kpa');
+      final miningEnabled = await _preferences.getBool('mining_enabled');
+      final miningEndpoints = MiningEndpoints.fromSettings(
+        await _preferences.getStringList('mining_endpoints'),
+      );
       final hotkey = await _preferences.getInt('hotkey');
       final combatHotkey = await _preferences.getInt('combat_hotkey');
       final scriptHotkey = await _preferences.getInt('script_hotkey');
       final panelHotkey = await _preferences.getInt('panel_hotkey');
+      final miningHotkey = await _preferences.getInt('mining_hotkey');
       final scriptEnabled = await _preferences.getBool('script_enabled');
       final x = await _preferences.getDouble('hud_position_x');
       final y = await _preferences.getDouble('hud_position_y');
       final scale = await _preferences.getInt('overlay_scale_percent');
       final crime = await _preferences.getInt('crime_override');
       if (!mounted) return;
+      if (!_miningEndpointsEdited &&
+          (_miningEndpoints.primary != miningEndpoints.primary ||
+              _miningEndpoints.backup != miningEndpoints.backup)) {
+        _closeMiningApi();
+      }
       setState(() {
         _feet = feet ?? false;
         if (!_pressureUnitEdited) _pressureKpa = pressureKpa ?? false;
+        if (!_miningSettingEdited) _miningEnabled = miningEnabled ?? false;
+        if (!_miningEndpointsEdited) _miningEndpoints = miningEndpoints;
         if (!_scriptSettingEdited) _scriptEnabled = scriptEnabled ?? true;
         if (hotkey != null && hotkey >= 0x70 && hotkey <= 0x7b) {
           _hotkey = hotkey;
@@ -645,6 +718,16 @@ class _HudScreenState extends State<HudScreen> {
                 0x77,
                 for (var key = 0x70; key <= 0x7b; key++) key,
               ].firstWhere((key) => !taken.contains(key));
+        taken.add(_panelHotkey);
+        final desiredMining = miningHotkey ?? 0x78;
+        _miningHotkey =
+            [
+              desiredMining,
+              0x78,
+              for (var key = 0x70; key <= 0x7b; key++) key,
+            ].firstWhere(
+              (key) => key >= 0x70 && key <= 0x7b && !taken.contains(key),
+            );
         if (!_crimeOverrideEdited &&
             crime != null &&
             crime >= 0 &&
@@ -677,6 +760,7 @@ class _HudScreenState extends State<HudScreen> {
           onCombatToggle: _toggleCombat,
           onScriptTrigger: _triggerScript,
           onPanelToggle: _togglePanel,
+          onMiningToggle: _cycleOverlayMining,
         ),
       );
       if (!mounted) return;
@@ -686,6 +770,7 @@ class _HudScreenState extends State<HudScreen> {
           _combatHotkey,
           scriptKey: _scriptHotkey,
           panelKey: _panelHotkey,
+          miningKey: _miningHotkey,
         ),
       );
       if (mounted) setState(() => _windowReady = true);
@@ -740,6 +825,8 @@ class _HudScreenState extends State<HudScreen> {
         return;
       }
       if (mounted) {
+        _overlayMining.clear();
+        _closeMiningApi();
         setState(() => _overlay = enabling);
         if (enabling) {
           _overlayRenderer.clear();
@@ -762,9 +849,17 @@ class _HudScreenState extends State<HudScreen> {
 
   void _requestPanelHotkey(int? value) => _requestKey('panel_hotkey', value);
 
+  void _requestMiningHotkey(int? value) => _requestKey('mining_hotkey', value);
+
   void _requestKey(String setting, int? value) {
     if (value == null || !mounted || _windowBusy || !_windowReady) return;
-    if ({_hotkey, _combatHotkey, _scriptHotkey, _panelHotkey}.contains(value)) {
+    if ({
+      _hotkey,
+      _combatHotkey,
+      _scriptHotkey,
+      _panelHotkey,
+      _miningHotkey,
+    }.contains(value)) {
       return;
     }
     _pendingWindow = _changeKey(setting, value);
@@ -775,6 +870,7 @@ class _HudScreenState extends State<HudScreen> {
     final combatKey = setting == 'combat_hotkey' ? value : _combatHotkey;
     final scriptKey = setting == 'script_hotkey' ? value : _scriptHotkey;
     final panelKey = setting == 'panel_hotkey' ? value : _panelHotkey;
+    final miningKey = setting == 'mining_hotkey' ? value : _miningHotkey;
     setState(() {
       _windowBusy = true;
       _windowError = null;
@@ -786,6 +882,7 @@ class _HudScreenState extends State<HudScreen> {
           combatKey,
           scriptKey: scriptKey,
           panelKey: panelKey,
+          miningKey: miningKey,
         ),
       );
       if (mounted) {
@@ -794,6 +891,7 @@ class _HudScreenState extends State<HudScreen> {
           _combatHotkey = combatKey;
           _scriptHotkey = scriptKey;
           _panelHotkey = panelKey;
+          _miningHotkey = miningKey;
         });
         unawaited(_saveInt(setting, value));
       }
@@ -839,6 +937,60 @@ class _HudScreenState extends State<HudScreen> {
     _pressureUnitSave = _pressureUnitSave.then((_) async {
       try {
         await _preferences.setBool('pressure_kpa', value);
+      } catch (_) {
+        if (mounted) {
+          setState(
+            () => _settingsError = '无法保存设置，请检查程序目录权限及 hud_settings.json 格式。',
+          );
+        }
+      }
+    });
+  }
+
+  void _closeMiningApi() {
+    _miningApi?.close();
+    _miningApi = null;
+  }
+
+  void _setMiningEnabled(bool value) {
+    if (!value) _closeMiningApi();
+    setState(() {
+      _miningSettingEdited = true;
+      _miningEnabled = value;
+    });
+    _miningSettingSave = _miningSettingSave.then((_) async {
+      try {
+        await _preferences.setBool('mining_enabled', value);
+      } catch (_) {
+        if (mounted) {
+          setState(
+            () => _settingsError = '无法保存设置，请检查程序目录权限及 hud_settings.json 格式。',
+          );
+        }
+      }
+    });
+  }
+
+  Future<void> _editMiningEndpoints() async {
+    final endpoints = await showDialog<MiningEndpoints>(
+      context: context,
+      builder: (_) => MiningEndpointDialog(endpoints: _miningEndpoints),
+    );
+    if (!mounted || endpoints == null) return;
+    if (endpoints.primary != _miningEndpoints.primary ||
+        endpoints.backup != _miningEndpoints.backup) {
+      _closeMiningApi();
+    }
+    setState(() {
+      _miningEndpointsEdited = true;
+      _miningEndpoints = endpoints;
+    });
+    _miningSettingSave = _miningSettingSave.then((_) async {
+      try {
+        await _preferences.setStringList(
+          'mining_endpoints',
+          endpoints.toSettings(),
+        );
       } catch (_) {
         if (mounted) {
           setState(
@@ -975,6 +1127,8 @@ class _HudScreenState extends State<HudScreen> {
 
   @override
   void dispose() {
+    _overlayMining.dispose();
+    _closeMiningApi();
     _stoppingExpiry?.cancel();
     ++_connectionGeneration;
     _vitalsTimer?.cancel();
@@ -1023,6 +1177,7 @@ class _HudScreenState extends State<HudScreen> {
   Widget build(BuildContext context) {
     final data = _currentData;
     if (_overlay) {
+      final warnings = data?.vehicleWarnings;
       return Scaffold(
         backgroundColor: Colors.transparent,
         body: Stack(
@@ -1055,6 +1210,16 @@ class _HudScreenState extends State<HudScreen> {
                 ),
               ),
             ),
+            if (warnings != null && warnings.isNotEmpty)
+              Align(
+                alignment: const Alignment(0, overlayWarningsY * 2 - 1),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: overlayWarningsWidth,
+                  ),
+                  child: VehicleWarningStrip(warnings: warnings),
+                ),
+              ),
             if (data != null && _balanceState.change != null)
               Align(
                 alignment: const Alignment(
@@ -1076,6 +1241,9 @@ class _HudScreenState extends State<HudScreen> {
       );
     }
     final status = _telemetry.status;
+    final miningLocation = _miningEnabled && status == TelemetryStatus.connected
+        ? _telemetry.frame?.location
+        : null;
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -1148,12 +1316,20 @@ class _HudScreenState extends State<HudScreen> {
                   const SizedBox(height: 16),
                   WantedStars(rating: rating),
                 ],
+                if (miningLocation != null &&
+                    WikiMiningApi.hasLocalLocation(miningLocation)) ...[
+                  const SizedBox(height: 16),
+                  MiningPanel(location: miningLocation, api: _activeMiningApi),
+                ],
                 const SizedBox(height: 16),
                 HudSettingsCard(
                   feet: _feet,
                   onFeetChanged: _setFeet,
                   pressureKpa: _pressureKpa,
                   onPressureKpaChanged: _setPressureKpa,
+                  miningEnabled: _miningEnabled,
+                  onEditMiningEndpoints: _editMiningEndpoints,
+                  onMiningEnabled: _setMiningEnabled,
                   audioEnabled: _audioEnabled,
                   audioReady: _audioReady,
                   onAudioEnabled: _setAudioEnabled,
@@ -1168,12 +1344,14 @@ class _HudScreenState extends State<HudScreen> {
                   combatHotkey: _combatHotkey,
                   scriptHotkey: _scriptHotkey,
                   panelHotkey: _panelHotkey,
+                  miningHotkey: _miningHotkey,
                   scriptEnabled: _scriptEnabled,
                   onScriptEnabled: _setScriptEnabled,
                   onHotkey: _requestHotkey,
                   onCombatHotkey: _requestCombatHotkey,
                   onScriptHotkey: _requestScriptHotkey,
                   onPanelHotkey: _requestPanelHotkey,
+                  onMiningHotkey: _requestMiningHotkey,
                   combat: _combat,
                   onCombatChanged: (_) => _toggleCombat(),
                   overlayScalePercent: _overlayScalePercent,

@@ -3,6 +3,14 @@ import 'package:flutter/services.dart';
 
 /// Game monitor bounds in physical pixels, relative to the virtual desktop.
 /// If the game is absent, the monitor containing the settings window is used.
+typedef OverlayLayer = ({
+  Uint8List pixels,
+  int width,
+  int height,
+  double x,
+  double y,
+});
+
 class HudDisplayInfo {
   const HudDisplayInfo({
     required this.left,
@@ -42,6 +50,7 @@ class HudWindowController {
   void Function()? _onCombatToggle;
   void Function()? _onScriptTrigger;
   void Function()? _onPanelToggle;
+  void Function()? _onMiningToggle;
   bool _initialized = false;
   bool _busy = false;
 
@@ -53,6 +62,7 @@ class HudWindowController {
     void Function()? onCombatToggle,
     void Function()? onScriptTrigger,
     void Function()? onPanelToggle,
+    void Function()? onMiningToggle,
   }) async {
     if (_busy) throw StateError('A window controller operation is in progress');
     if (_initialized) {
@@ -60,6 +70,7 @@ class HudWindowController {
       _onCombatToggle = onCombatToggle;
       _onScriptTrigger = onScriptTrigger;
       _onPanelToggle = onPanelToggle;
+      _onMiningToggle = onMiningToggle;
       return;
     }
     if (_owner != null && _owner != this) {
@@ -71,6 +82,7 @@ class HudWindowController {
     _onCombatToggle = onCombatToggle;
     _onScriptTrigger = onScriptTrigger;
     _onPanelToggle = onPanelToggle;
+    _onMiningToggle = onMiningToggle;
     _channel.setMethodCallHandler(_handleEvent);
     try {
       await _channel.invokeMethod<void>('initialize');
@@ -82,6 +94,7 @@ class HudWindowController {
       _onCombatToggle = null;
       _onScriptTrigger = null;
       _onPanelToggle = null;
+      _onMiningToggle = null;
       rethrow;
     } finally {
       _busy = false;
@@ -104,18 +117,20 @@ class HudWindowController {
     int combatKey, {
     int scriptKey = 0x76,
     int? panelKey,
-  }) => _invokeHotkeys(overlayKey, combatKey, scriptKey, panelKey);
+    int? miningKey,
+  }) => _invokeHotkeys(overlayKey, combatKey, scriptKey, panelKey, miningKey);
 
   Future<void> _invokeHotkeys(
     int overlayKey,
     int combatKey,
     int scriptKey,
     int? panelKey,
+    int? miningKey,
   ) async {
     if (!_initialized || _busy) {
       throw StateError('Window controller is not initialized or is busy');
     }
-    final keys = [overlayKey, combatKey, scriptKey, ?panelKey];
+    final keys = [overlayKey, combatKey, scriptKey, ?panelKey, ?miningKey];
     if (keys.any((key) => key < 0x70 || key > 0x7b) ||
         keys.toSet().length != keys.length) {
       throw PlatformException(
@@ -128,6 +143,7 @@ class HudWindowController {
       'combat': combatKey,
       'script': scriptKey,
       'panel': ?panelKey,
+      'mining': ?miningKey,
     });
   }
 
@@ -172,7 +188,8 @@ class HudWindowController {
     int starsHeight = 0,
     int starsRightInset = 0,
     int starsTopInset = 0,
-    ({Uint8List pixels, int width, int height, double x, double y})? balance,
+    OverlayLayer? balance,
+    OverlayLayer? warnings,
   }) {
     if (width <= 0 ||
         height <= 0 ||
@@ -198,20 +215,6 @@ class HudWindowController {
                   starsPixels.length != starsWidth * starsHeight * 4)) {
       throw ArgumentError('Invalid HUD frame or normalized position');
     }
-    if (balance != null &&
-        (balance.width <= 0 ||
-            balance.height <= 0 ||
-            balance.width > 4096 ||
-            balance.height > 4096 ||
-            balance.pixels.length != balance.width * balance.height * 4 ||
-            !balance.x.isFinite ||
-            !balance.y.isFinite ||
-            balance.x < 0 ||
-            balance.x > 1 ||
-            balance.y < 0 ||
-            balance.y > 1)) {
-      throw ArgumentError('Invalid balance frame or normalized position');
-    }
     return _invoke('presentFrame', {
       'pixels': pixels,
       'width': width,
@@ -225,15 +228,32 @@ class HudWindowController {
         'starsRightInset': starsRightInset,
         'starsTopInset': starsTopInset,
       },
-      if (balance != null)
-        'balance': {
-          'pixels': balance.pixels,
-          'width': balance.width,
-          'height': balance.height,
-          'x': balance.x,
-          'y': balance.y,
-        },
+      if (balance != null) 'balance': _encodeLayer(balance),
+      if (warnings != null) 'warnings': _encodeLayer(warnings),
     });
+  }
+
+  Map<String, Object> _encodeLayer(OverlayLayer layer) {
+    if (layer.width <= 0 ||
+        layer.height <= 0 ||
+        layer.width > 4096 ||
+        layer.height > 4096 ||
+        layer.pixels.length != layer.width * layer.height * 4 ||
+        !layer.x.isFinite ||
+        !layer.y.isFinite ||
+        layer.x < 0 ||
+        layer.x > 1 ||
+        layer.y < 0 ||
+        layer.y > 1) {
+      throw ArgumentError('Invalid overlay layer or normalized position');
+    }
+    return {
+      'pixels': layer.pixels,
+      'width': layer.width,
+      'height': layer.height,
+      'x': layer.x,
+      'y': layer.y,
+    };
   }
 
   Future<void> _invoke(String method, Object argument) async {
@@ -261,6 +281,7 @@ class HudWindowController {
       _onCombatToggle = null;
       _onScriptTrigger = null;
       _onPanelToggle = null;
+      _onMiningToggle = null;
       _channel.setMethodCallHandler(null);
       _owner = null;
     } finally {
@@ -278,6 +299,8 @@ class HudWindowController {
         _onScriptTrigger?.call();
       case 'onPanelToggle':
         _onPanelToggle?.call();
+      case 'onMiningToggle':
+        _onMiningToggle?.call();
       case 'onStatus':
         onStatus?.call(call.arguments as String);
       case 'onError':

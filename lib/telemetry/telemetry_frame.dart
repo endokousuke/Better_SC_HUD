@@ -32,9 +32,18 @@ class TelemetryLocationName {
 
 /// Ordered outermost first; entry types are not supplied by the protocol.
 class TelemetryLocation {
-  const TelemetryLocation({this.hierarchy = const []});
+  const TelemetryLocation({this.hierarchy = const [], this.jurisdiction});
 
   final List<TelemetryLocationName> hierarchy;
+  final TelemetryLocationName? jurisdiction;
+
+  Iterable<String> get displayHierarchy {
+    if (hierarchy.isNotEmpty) {
+      return hierarchy.map((entry) => entry.name).nonNulls;
+    }
+    final fallback = jurisdiction?.name;
+    return fallback == null ? const [] : [fallback];
+  }
 }
 
 /// A present protocol Gauge; non-finite readings are represented by null.
@@ -46,6 +55,22 @@ class Gauge {
 }
 
 enum ActorLocomotion { unspecified, onFoot, eva, seated }
+
+enum VehicleAnnunciator {
+  power(1),
+  weapons(2),
+  thrusters(3),
+  shields(4),
+  cooling(5),
+  quantumDrive(6),
+  radar(7),
+  proximity(8);
+
+  const VehicleAnnunciator(this.field);
+  final int field;
+}
+
+enum AnnunciatorSeverity { minor, major }
 
 /// A present ActorEnvironment message. A missing message is represented by null.
 class ActorEnvironment {
@@ -90,6 +115,7 @@ class TelemetryFrame {
     this.ifcsCoupled,
     this.landingGearState,
     this.missileWarningState,
+    this.vehicleWarnings = const {},
     this.quantumTraveling = false,
     this.destination,
     this.quantumEtaSeconds,
@@ -148,6 +174,7 @@ class TelemetryFrame {
 
   /// Official VehicleAnnunciator.misl enum, null when annunciators are absent.
   final int? missileWarningState;
+  final Map<VehicleAnnunciator, AnnunciatorSeverity> vehicleWarnings;
   final bool quantumTraveling;
   final String? destination;
   final double? quantumEtaSeconds;

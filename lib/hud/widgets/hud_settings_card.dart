@@ -10,6 +10,9 @@ class HudSettingsCard extends StatelessWidget {
     required this.onFeetChanged,
     required this.pressureKpa,
     required this.onPressureKpaChanged,
+    required this.miningEnabled,
+    required this.onMiningEnabled,
+    required this.onEditMiningEndpoints,
     required this.audioEnabled,
     required this.audioReady,
     required this.onAudioEnabled,
@@ -24,12 +27,14 @@ class HudSettingsCard extends StatelessWidget {
     required this.combatHotkey,
     required this.scriptHotkey,
     required this.panelHotkey,
+    required this.miningHotkey,
     required this.scriptEnabled,
     required this.onScriptEnabled,
     required this.onHotkey,
     required this.onCombatHotkey,
     required this.onScriptHotkey,
     required this.onPanelHotkey,
+    required this.onMiningHotkey,
     required this.combat,
     required this.onCombatChanged,
     required this.overlayScalePercent,
@@ -43,6 +48,9 @@ class HudSettingsCard extends StatelessWidget {
   final ValueChanged<bool> onFeetChanged;
   final bool pressureKpa;
   final ValueChanged<bool> onPressureKpaChanged;
+  final bool miningEnabled;
+  final ValueChanged<bool> onMiningEnabled;
+  final VoidCallback onEditMiningEndpoints;
   final bool audioEnabled;
   final bool audioReady;
   final ValueChanged<bool> onAudioEnabled;
@@ -57,12 +65,14 @@ class HudSettingsCard extends StatelessWidget {
   final int combatHotkey;
   final int scriptHotkey;
   final int panelHotkey;
+  final int miningHotkey;
   final bool scriptEnabled;
   final ValueChanged<bool> onScriptEnabled;
   final ValueChanged<int?> onHotkey;
   final ValueChanged<int?> onCombatHotkey;
   final ValueChanged<int?> onScriptHotkey;
   final ValueChanged<int?> onPanelHotkey;
+  final ValueChanged<int?> onMiningHotkey;
   final bool combat;
   final ValueChanged<bool> onCombatChanged;
   final int overlayScalePercent;
@@ -139,6 +149,22 @@ class HudSettingsCard extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                const Text('矿物查询'),
+                const SizedBox(width: 14),
+                Switch(
+                  key: const ValueKey('mining-enabled'),
+                  value: miningEnabled,
+                  onChanged: onMiningEnabled,
+                ),
+                TextButton(
+                  onPressed: onEditMiningEndpoints,
+                  child: const Text('接口设置'),
+                ),
+              ],
+            ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 const Text('犯罪等级'),
                 const SizedBox(width: 14),
                 DropdownButton<int>(
@@ -157,27 +183,35 @@ class HudSettingsCard extends StatelessWidget {
               combatHotkey,
               scriptHotkey,
               panelHotkey,
+              miningHotkey,
             }),
             _hotkeyControl(
               '战斗模式快捷键',
               'combat-hotkey',
               combatHotkey,
               onCombatHotkey,
-              {hotkey, scriptHotkey, panelHotkey},
+              {hotkey, scriptHotkey, panelHotkey, miningHotkey},
             ),
             _hotkeyControl(
               '惊喜?',
               'script-hotkey',
               scriptHotkey,
               onScriptHotkey,
-              {hotkey, combatHotkey, panelHotkey},
+              {hotkey, combatHotkey, panelHotkey, miningHotkey},
             ),
             _hotkeyControl(
               '信息面板切换快捷键',
               'panel-hotkey',
               panelHotkey,
               onPanelHotkey,
-              {hotkey, combatHotkey, scriptHotkey},
+              {hotkey, combatHotkey, scriptHotkey, miningHotkey},
+            ),
+            _hotkeyControl(
+              'Overlay 采矿快捷键',
+              'mining-hotkey',
+              miningHotkey,
+              onMiningHotkey,
+              {hotkey, combatHotkey, scriptHotkey, panelHotkey},
             ),
             Row(
               mainAxisSize: MainAxisSize.min,

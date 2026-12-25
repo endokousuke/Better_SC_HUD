@@ -564,7 +564,29 @@ void main() {
     }
     final merged = frame([...m(7, v(10, 3)), ...m(7, v(10, 1))]);
     expect(merged.missileWarningState, 1);
+    final threats = frame(m(7, [...v(9, 4), ...v(10, 6)]));
+    expect(threats.vehicleWarnings, isEmpty);
+    expect(HudData.fromFrame(threats).incomingMissile, isTrue);
   });
+
+  test(
+    'each annunciator exposes minor and major flashing and steady warnings',
+    () {
+      for (final indicator in VehicleAnnunciator.values) {
+        for (final state in [0, 1, 2, 3, 4, 5, 6, 99]) {
+          final frame = decodeTelemetry([
+            ...m(1, []),
+            ...m(3, m(2, m(7, v(indicator.field, state)))),
+          ]).frame;
+          expect(frame.vehicleWarnings, switch (state) {
+            3 || 4 => {indicator: AnnunciatorSeverity.minor},
+            5 || 6 => {indicator: AnnunciatorSeverity.major},
+            _ => isEmpty,
+          });
+        }
+      }
+    },
+  );
 
   test('optional overall vehicle health decodes field 11', () {
     TelemetryFrame frame(List<int> vehicle) =>
@@ -627,7 +649,10 @@ void main() {
             ...m(1, []),
           ]),
           // A second occurrence of the singular location merges its repeated names.
-          ...m(6, m(1, m(2, utf8.encode('卫星或地点')))),
+          ...m(6, [
+            ...m(1, m(2, utf8.encode('卫星或地点'))),
+            ...m(2, m(2, utf8.encode('Stanton System'))),
+          ]),
         ]),
       ),
     ];
@@ -641,6 +666,12 @@ void main() {
     expect(location.hierarchy.first.id, 'system-id');
     expect(location.hierarchy[1].displayName, isNull);
     expect(location.hierarchy[2].id, isNull);
+    expect(location.jurisdiction?.name, 'Stanton System');
+    expect(location.displayHierarchy, ['星系', 'body-id', '卫星或地点']);
+    expect(
+      TelemetryLocation(jurisdiction: location.jurisdiction).displayHierarchy,
+      ['Stanton System'],
+    );
     expect(() => location.hierarchy.clear(), throwsUnsupportedError);
   });
 

@@ -183,12 +183,14 @@ class CapturedFrame {
     this.starsRightInset = 0,
     this.starsTopInset = 0,
     this.balance,
+    this.warnings,
   });
   final Uint8List pixels;
   final int width, height;
   final double x, y;
   final Uint8List? starsPixels;
   final int starsWidth, starsHeight, starsRightInset, starsTopInset;
+  final OverlayLayer? warnings;
   final ({Uint8List pixels, int width, int height, double x, double y})?
   balance;
   bool get transparent => pixels.every((value) => value == 0);
@@ -199,6 +201,7 @@ class FakeWindow implements HudWindowController {
   void Function()? combatToggle;
   void Function()? scriptTrigger;
   void Function()? panelToggle;
+  void Function()? miningToggle;
   bool overlay = false;
   bool failInitialize = false;
   bool failOverlay = false;
@@ -206,6 +209,7 @@ class FakeWindow implements HudWindowController {
   int? combatHotkey;
   int? scriptHotkey;
   int? panelHotkey;
+  int? miningHotkey;
   final frames = <CapturedFrame>[];
   HudDisplayInfo display = const HudDisplayInfo(
     left: 0,
@@ -238,6 +242,7 @@ class FakeWindow implements HudWindowController {
     int starsRightInset = 0,
     int starsTopInset = 0,
     ({Uint8List pixels, int width, int height, double x, double y})? balance,
+    OverlayLayer? warnings,
   }) async {
     if (presentStarted case final started? when !started.isCompleted) {
       started.complete();
@@ -258,6 +263,7 @@ class FakeWindow implements HudWindowController {
         starsRightInset: starsRightInset,
         starsTopInset: starsTopInset,
         balance: balance,
+        warnings: warnings,
       ),
     );
   }
@@ -268,12 +274,14 @@ class FakeWindow implements HudWindowController {
     void Function()? onCombatToggle,
     void Function()? onScriptTrigger,
     void Function()? onPanelToggle,
+    void Function()? onMiningToggle,
   }) async {
     if (failInitialize) throw StateError('unavailable');
     toggle = onToggle;
     combatToggle = onCombatToggle;
     scriptTrigger = onScriptTrigger;
     panelToggle = onPanelToggle;
+    miningToggle = onMiningToggle;
   }
 
   @override
@@ -290,11 +298,13 @@ class FakeWindow implements HudWindowController {
     int combatKey, {
     int scriptKey = 0x76,
     int? panelKey,
+    int? miningKey,
   }) async {
     hotkey = overlayKey;
     combatHotkey = combatKey;
     scriptHotkey = scriptKey;
     panelHotkey = panelKey;
+    miningHotkey = miningKey;
   }
 
   @override
@@ -517,6 +527,35 @@ void main() {
       service.dispose();
     },
   );
+
+  testWidgets('F9 cycles the overlay mining views and F8 returns to flight', (
+    tester,
+  ) async {
+    final service = FakeTelemetry();
+    final window = FakeWindow();
+    addTearDown(service.dispose);
+    service.update(TelemetryStatus.connected, data: FakeFrame(role: 1));
+    await tester.pumpWidget(HudApp(telemetry: service, window: window));
+    await tester.pumpAndSettle();
+    expect(window.miningHotkey, 0x78);
+    window.miningToggle!();
+    await tester.pump();
+    expect(find.text('飞船采矿'), findsNothing);
+    await tester.tap(find.text('进入 Overlay'));
+    await tester.pump();
+    for (final label in ['飞船采矿', 'ROC 采矿', '手持采矿', '飞船采矿']) {
+      window.miningToggle!();
+      await tester.pump();
+      expect(find.text(label), findsOneWidget);
+      expect(find.text('飞行仪表'), findsNothing);
+      expect(find.text('暂无可查询地点'), findsOneWidget);
+    }
+    window.panelToggle!();
+    await tester.pump();
+    expect(find.text('飞行仪表'), findsOneWidget);
+    expect(find.text('飞船采矿'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets(
     'seat changes return F8 to automatic selection in window and overlay',
@@ -744,6 +783,35 @@ void main() {
     service.dispose();
   });
 
+  testWidgets('mining endpoints can be edited and are persisted together', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      HudApp(telemetry: FakeTelemetry(), window: FakeWindow()),
+    );
+    await tester.pumpAndSettle();
+    tester
+        .widget<TextButton>(find.widgetWithText(TextButton, '接口设置'))
+        .onPressed!();
+    await tester.pumpAndSettle();
+    final primary = find.widgetWithText(TextFormField, '主接口');
+    final backup = find.widgetWithText(TextFormField, '备用接口');
+    expect(find.text('https://sc.mining.tmt.best:8080'), findsOneWidget);
+    expect(find.text('https://api.star-citizen.wiki'), findsOneWidget);
+    await tester.enterText(primary, 'https://mine.example:9000/');
+    await tester.enterText(backup, 'https://backup.example');
+    await tester.tap(find.widgetWithText(FilledButton, '保存'));
+    await tester.pumpAndSettle();
+    expect(await SharedPreferencesAsync().getStringList('mining_endpoints'), [
+      'https://mine.example:9000',
+      'https://backup.example',
+    ]);
+  });
+
   testWidgets('personal overlay clears when its last countdown disappears', (
     tester,
   ) async {
@@ -906,6 +974,66 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     service.dispose();
   });
+
+  testWidgets(
+    'vehicle warnings stay on a fixed single line without a receipt',
+    (tester) async {
+      final service = FakeTelemetry();
+      final window = FakeWindow();
+      const frame = TelemetryFrame(
+        role: 2,
+        vehicleWarnings: {
+          VehicleAnnunciator.power: AnnunciatorSeverity.minor,
+          VehicleAnnunciator.cooling: AnnunciatorSeverity.major,
+          VehicleAnnunciator.proximity: AnnunciatorSeverity.major,
+        },
+      );
+      service.update(TelemetryStatus.connected, data: frame);
+      await tester.pumpWidget(HudApp(telemetry: service, window: window));
+      await tester.pumpAndSettle();
+      final warning = find.byKey(const ValueKey('vehicle-warning-strip'));
+      expect(warning, findsNothing);
+
+      window.toggle!();
+      await tester.pump();
+      final text = tester.widget<Text>(warning);
+      expect(text.data, '电力告警  ·  冷却严重告警  ·  碰撞警报');
+      expect(text.maxLines, 1);
+      expect(text.style?.color, const Color(0xFFFF646C));
+      for (
+        var i = 0;
+        i < 60 && !window.frames.any((f) => f.warnings != null);
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      final layer = window.frames.last.warnings!;
+      expect(window.frames.last.balance, isNull);
+      expect(layer.x, 0.5);
+      expect(layer.y, greaterThan(overlayBalanceY));
+      expect(layer.height, lessThan(50));
+      expect(layer.pixels.any((value) => value != 0), isTrue);
+
+      service.update(
+        TelemetryStatus.connected,
+        data: const TelemetryFrame(role: 2),
+      );
+      await tester.pump();
+      expect(warning, findsNothing);
+      for (var i = 0; i < 60 && window.frames.last.warnings != null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(window.frames.last.warnings, isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      service.dispose();
+    },
+  );
 
   testWidgets('overlay balance works independently of crew role and expires', (
     tester,
@@ -1513,9 +1641,10 @@ void main() {
     await tester.ensureVisible(find.text('英尺'));
     await tester.tap(find.text('英尺'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('overlay-hotkey')));
     await tester.tap(find.byKey(const ValueKey('overlay-hotkey')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('F9').last);
+    await tester.tap(find.text('F11').last);
     await tester.pumpAndSettle();
     final combatKey = find.byKey(const ValueKey('combat-hotkey'));
     await tester.ensureVisible(combatKey);
@@ -1533,7 +1662,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(HudApp(telemetry: service, window: window));
     await tester.pumpAndSettle();
-    expect(window.hotkey, 0x78);
+    expect(window.hotkey, 0x7a);
     expect(window.combatHotkey, 0x79);
     expect(
       tester
@@ -2121,12 +2250,19 @@ void main() {
     await tester.pumpWidget(HudApp(telemetry: service, window: window));
     await tester.pumpAndSettle();
     expect(find.text('Stanton / Crusader / Yela'), findsOneWidget);
+    expect(find.text('矿物分布'), findsNothing);
+    final miningToggle = find.byKey(const ValueKey('mining-enabled'));
+    tester.widget<Switch>(miningToggle).onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(await SharedPreferencesAsync().getBool('mining_enabled'), isTrue);
+    expect(find.text('矿物分布'), findsOneWidget);
     expect(find.text('雷达高度'), findsNothing);
     expect(find.text('垂直速度'), findsNothing);
     expect(find.text('估算落地时间'), findsNothing);
     await tester.tap(find.text('进入 Overlay'));
     await tester.pumpAndSettle();
     expect(find.text('Stanton / Crusader / Yela'), findsOneWidget);
+    expect(find.text('矿物分布'), findsNothing);
     expect(find.text('雷达高度'), findsNothing);
     expect(find.text('垂直速度'), findsNothing);
     expect(find.text('估算落地时间'), findsNothing);
@@ -2249,9 +2385,9 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('overlay-hotkey')));
     await tester.tap(find.byKey(const ValueKey('overlay-hotkey')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('F9').last);
+    await tester.tap(find.text('F11').last);
     await tester.pumpAndSettle();
-    expect(window.hotkey, 0x78);
+    expect(window.hotkey, 0x7a);
     await tester.scrollUntilVisible(
       find.text('进入 Overlay'),
       -300,

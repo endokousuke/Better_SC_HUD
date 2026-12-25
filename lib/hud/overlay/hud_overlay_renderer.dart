@@ -15,10 +15,13 @@ const overlayBalanceX = 0.50;
 const overlayBalanceY = 0.20;
 const overlayBalanceWidth = 360.0;
 const overlayBalanceScale = 1.2;
+const overlayWarningsY = 0.34;
+const overlayWarningsWidth = 900.0;
 
 typedef OverlayContent = ({
   Widget? Function() panels,
   Widget? Function() balance,
+  Widget? Function() warnings,
   int crimeRating,
 });
 
@@ -155,6 +158,16 @@ class HudOverlayRenderer {
         overlayBalanceWidth,
         overlayBalanceScale,
       );
+      if (!valid()) return;
+      final warnings = await _paint(
+        content.warnings(),
+        display,
+        math.min(
+          overlayWarningsWidth,
+          display.width / display.devicePixelRatio,
+        ),
+        1,
+      );
       await _serializeWindow(() async {
         if (!valid()) return;
         final position = _position();
@@ -179,6 +192,15 @@ class HudOverlayRenderer {
                   height: balance.height,
                   x: overlayBalanceX,
                   y: overlayBalanceY,
+                ),
+          warnings: warnings == null
+              ? null
+              : (
+                  pixels: warnings.pixels,
+                  width: warnings.width,
+                  height: warnings.height,
+                  x: overlayBalanceX,
+                  y: overlayWarningsY,
                 ),
         );
       });
